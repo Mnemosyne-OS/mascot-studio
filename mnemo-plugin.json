@@ -1,0 +1,214 @@
+{
+  "name": "@mnemosyne-plugins/mascot-studio",
+  "displayName": "MascotStudio",
+  "version": "0.1.0",
+  "category": "Creative",
+  "icon": "icon.svg",
+  "vendor": "Mnemosyne Labs",
+  "license": "MIT",
+  "description": "17 animated kawaii and terminal CLI-block mascots for YouTube videos and visual storytelling. Combine 7 visual styles, 16 expressions, 14 funny props, lip-sync with voice audio, and export transparent PNG stickers, vector SVGs, WebM alpha clips, or scene-yt.js snippets.",
+  "descriptionI18n": {
+    "en": "17 animated kawaii and terminal CLI-block mascots for YouTube videos and visual storytelling. Combine 7 visual styles, 16 expressions, 14 funny props, lip-sync with voice audio, and export transparent PNG stickers, vector SVGs, WebM alpha clips, or scene-yt.js snippets.",
+    "fr": "17 mascottes animées kawaii et Terminal CLI-Block pour vos vidéos YouTube et explications visuelles. Combinez 7 styles visuels, 16 expressions, 14 accessoires et gags, testez la synchro lèvres sur votre voix et exportez en PNG transparent, SVG vectoriel, WebM Alpha ou snippet scene-yt.js.",
+    "es": "17 mascotas animadas kawaii y Terminal CLI-Block para tus videos de YouTube e ilustraciones. Combina 7 estilos visuales, 16 expresiones, 14 accesorios graciosos, sincroniza labios con voz y exporta en PNG transparente, SVG vectorial, WebM Alpha o código scene-yt.js."
+  },
+  "keywords": [
+    "mascots",
+    "kawaii",
+    "youtube",
+    "stickers",
+    "animation",
+    "svg",
+    "png",
+    "webm",
+    "cli",
+    "avatar"
+  ],
+  "permissions": [
+    "dialog:open",
+    "model:infer"
+  ],
+  "agentActions": [
+    {
+      "id": "getState",
+      "summary": "Read the active mascot configuration, view mode, and saved favourite preset IDs",
+      "effect": "read"
+    },
+    {
+      "id": "listCatalog",
+      "summary": "List available mascots, visual styles, expressions, props, colour themes, and ready-made YouTube presets",
+      "effect": "read"
+    },
+    {
+      "id": "configure",
+      "summary": "Configure the mascot on stage (or load a preset) with mascot, style, expression, prop, theme, signText, stickerOutline, flipX, autoTalk, or preset",
+      "effect": "write",
+      "params": {
+        "preset": {
+          "type": "string",
+          "description": "Optional preset id from listCatalog",
+          "maxLength": 80
+        },
+        "mascot": {
+          "type": "string",
+          "description": "Mascot id (bip, mnemo, krab, neko, ...)",
+          "maxLength": 40
+        },
+        "style": {
+          "type": "string",
+          "description": "Visual style id (cartoon, cli-block, flat, plush, sketch, pixel, manga)",
+          "maxLength": 40
+        },
+        "expression": {
+          "type": "string",
+          "description": "Expression id (happy, shocked, panicked, eureka, ...)",
+          "maxLength": 40
+        },
+        "prop": {
+          "type": "string",
+          "description": "Prop or gag id (none, laptopFire, coffee, sign, bulb, ...)",
+          "maxLength": 40
+        },
+        "theme": {
+          "type": "string",
+          "description": "Colour theme id (kawaii, violet, paper, neon)",
+          "maxLength": 40
+        },
+        "entrance": {
+          "type": "string",
+          "description": "Entrance animation id (none, pop, slideUp, slideLeft, slideRight, drop)",
+          "maxLength": 40
+        },
+        "signText": {
+          "type": "string",
+          "description": "Text shown on the held signboard when prop is sign",
+          "maxLength": 14
+        },
+        "stickerOutline": {
+          "type": "boolean",
+          "description": "Enable white die-cut sticker border"
+        },
+        "flipX": {
+          "type": "boolean",
+          "description": "Mirror horizontally"
+        },
+        "autoTalk": {
+          "type": "boolean",
+          "description": "Animate mouth speech cadence"
+        }
+      }
+    },
+    {
+      "id": "exportAsset",
+      "summary": "Export the current mascot pose as a transparent PNG or SVG into the MascotStudio app folder",
+      "effect": "write",
+      "params": {
+        "format": {
+          "type": "string",
+          "description": "Export format: png or svg",
+          "enum": [
+            "png",
+            "svg"
+          ]
+        },
+        "size": {
+          "type": "number",
+          "description": "Square pixel size for PNG export (512, 1024, or 2048)",
+          "minimum": 256,
+          "maximum": 2048
+        }
+      },
+      "required": [
+        "format"
+      ]
+    },
+    {
+      "id": "toggleFavorite",
+      "summary": "Add or remove a preset id from durable favourites",
+      "effect": "write",
+      "params": {
+        "presetId": {
+          "type": "string",
+          "description": "Preset id to star or unstar",
+          "maxLength": 80
+        },
+        "favorite": {
+          "type": "boolean",
+          "description": "True to keep in favourites, false to remove"
+        }
+      },
+      "required": [
+        "presetId",
+        "favorite"
+      ]
+    },
+    {
+      "id": "loadScenario",
+      "summary": "Switch to Timeline view and load a ready multi-track cartoon scenario by id (e.g. mini-cartoon-rocket)",
+      "effect": "write",
+      "params": {
+        "scenarioId": {
+          "type": "string",
+          "description": "Scenario preset id from listCatalog",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "scenarioId"
+      ]
+    },
+    {
+      "id": "setVoiceProfile",
+      "summary": "Assign a persistent local voice engine, language/Piper voice, or Qwen3 clone to a mascot character",
+      "effect": "write",
+      "params": {
+        "mascot": {
+          "type": "string",
+          "description": "Mascot id (krab, neko, bip, ...)",
+          "maxLength": 40
+        },
+        "engine": {
+          "type": "string",
+          "description": "Local TTS engine (qwen3, chatterbox, piper)",
+          "maxLength": 30
+        },
+        "voice": {
+          "type": "string",
+          "description": "Language code (fr, en, es) or Piper voice id",
+          "maxLength": 60
+        },
+        "clone": {
+          "type": "string",
+          "description": "Named clone in Mnemosyne OS voice library (for qwen3)",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "mascot"
+      ]
+    },
+    {
+      "id": "generateVoices",
+      "summary": "Synthesize local dialogue audio and lip-sync envelopes for all captioned clips in the active scenario",
+      "effect": "write"
+    }
+  ],
+  "agentGuide": [
+    "Call listCatalog first to see valid mascot, style, expression, prop, preset, and scenario ids.",
+    "For scenarios, call setVoiceProfile per character, loadScenario, and generateVoices."
+  ],
+  "updateStrategy": "git",
+  "entrypoints": {
+    "renderer": "index.html"
+  },
+  "widgets": [
+    {
+      "id": "mascot-studio-main",
+      "icon": "🎭",
+      "name": "MascotStudio",
+      "route": "index.html",
+      "defaultWidth": 1180,
+      "defaultHeight": 820
+    }
+  ]
+}

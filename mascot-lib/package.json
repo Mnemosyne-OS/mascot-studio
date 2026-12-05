@@ -1,0 +1,12 @@
+{
+  "name": "mascot-lib",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The animated mascot drawing engine (Canvas 2D and SVG) used by MascotStudio.",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "license": "MIT"
+}
