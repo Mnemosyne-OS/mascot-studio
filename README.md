@@ -8,33 +8,39 @@
 
 # MascotStudio
 
-Animated mascots for your videos, drawn in code. A
+An animation studio for your characters, and the short videos they star in. A
 [Mnemosyne OS](https://github.com/Mnemosyne-OS/Mnemosyne-Neural-OS) cartridge.
 
 > [!WARNING]
-> **MascotStudio is in beta (0.1.0).** It was built and run on the author's
-> machine, on Windows, inside Mnemosyne OS 2.4.5 in development mode. If
-> something looks wrong, please open an issue.
+> **MascotStudio is in beta (0.2.0).** It was built and tested on Windows, in a
+> Chromium browser outside Mnemosyne OS: voices need the app and were not tested
+> there yet. If something looks wrong, please open an issue.
 
 ## What it does
 
-- **17 mascots in two families.** Terminal block creatures (Krabo the crab,
-  Octo-Sh, Rooty, Term-0) and round kawaii ones (Bip-01, Némo, Glitchou,
-  Post-It, Cumulus, Neko-Dev, Mochi, Boo-Byte, Rexou, Kero, Merlinou, Pyro,
-  Princesse Lola).
-- **A small human cast** for longer scenes: Alex, Maya, Marcus, and Nova, an
-  AI host.
-- **8 styles:** cartoon, 2D cinema, CLI block, flat, plush, sketch, pixel, manga.
-- **16 expressions and 33 props**, from a coffee cup to a laptop on fire.
-- **4 colour themes** and animated entrances.
-- **Lip sync.** The mouth follows a voice track. Voices come from the voice
-  engines of Mnemosyne OS (Qwen3-TTS or Piper), with the browser voice as a
-  fallback.
-- **Export** a transparent PNG (512, 1024 or 2048 px), an SVG, or a WebM clip
-  with alpha, ready for a video editor.
-- **A timeline** to place several mascots and lines of dialogue in one scene.
-- **Agent actions.** An agent working in Mnemosyne OS can set the mascot, its
-  pose and its prop, then export the result.
+- **A deck of characters.** The Chubis, fur creatures, come first (Chubi, One,
+  Chuba), then the vector mascots: kawaii, terminal blocks and a small human
+  cast. Filter by family or style, in three thumbnail sizes, and fold away the
+  families you do not use.
+- **Make your own Chubi.** The "+" card adds one with a random shape and colour.
+  Its sheet then sets the render (fur, cartoon, clay, hologram, sketch, pixel),
+  the shape and the colour. A character is deleted only after you confirm.
+- **A dashboard per character.** Its look (eyes, mouth, ears, accessory,
+  costume), its voice, the key expressions and animation scenarios you star, and
+  its stock lines.
+- **Voices.** Each character speaks with a voice engine of Mnemosyne OS
+  (Qwen3-TTS, Chatterbox or Piper), a cloned voice from your library, or a voice
+  you describe in words.
+- **Montage.** Choose a format (9:16, 1:1, 4:5, 16:9) and up to three
+  characters, write the dialogue as `Name (mood): text`, generate the voices,
+  and put the characters over a decor or a video you import. Subtitles included.
+  Keep as many montages as you like. Deleting one, after you confirm, also
+  clears the voices only it used.
+- **Export** the montage as an MP4 (WebM where MP4 recording is not available).
+  The video is recorded in real time.
+- **Agent actions.** An agent working in Mnemosyne OS (in your IDE, for
+  example) can read the deck, create and dress characters, give them lines and a
+  voice, and propose a base cut. You apply or refuse the proposal.
 
 ## Install
 
@@ -54,14 +60,14 @@ npm install
 npm run build
 ```
 
-Tests run with `npx vitest run`. The drawing engine is in `mascot-lib/`, plain
-JavaScript with no dependency.
+The tests are the `*.test.ts(x)` files next to the code. The vector drawing
+engine is in `mascot-lib/`, plain JavaScript with no dependency. The fur
+creatures are drawn by `fur/stage.html` with three.js.
 
 ## Licence
 
-Code: MIT, see [LICENSE](LICENSE). The sound effects and music loops in
-`mascot-lib/assets/audio/` are CC0 1.0 (public domain). Their sources are listed
-file by file in [THIRD_PARTY_NOTICES.md](mascot-lib/assets/THIRD_PARTY_NOTICES.md).
+Code: MIT, see [LICENSE](LICENSE). Third-party parts (three.js, the CC0 sounds)
+are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Where Mnemosyne OS lives
 

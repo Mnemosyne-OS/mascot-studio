@@ -4,6 +4,7 @@ import App from './App';
 import { onHostConfig } from './sdk/mnemo-sdk';
 import './glass.css';
 import './studio.css';
+import './ui.css';
 
 if (window.parent !== window) document.documentElement.classList.add('in-host');
 

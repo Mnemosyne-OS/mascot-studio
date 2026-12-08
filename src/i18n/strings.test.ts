@@ -24,6 +24,6 @@ describe('MascotStudio i18n strings', () => {
   });
 
   it('falls back to English for unsupported locales', () => {
-    expect(translate('de', 'tabs.studio')).toBe('Studio & Export');
+    expect(translate('de', 'deck.search')).toBe('Search');
   });
 });

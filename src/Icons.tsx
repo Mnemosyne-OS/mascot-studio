@@ -274,3 +274,61 @@ export function IconChevronDown({ up = false }: { up?: boolean }) {
     </svg>
   );
 }
+
+export function IconStop() {
+  return (
+    <svg {...baseProps} fill="currentColor" stroke="none">
+      <rect x="4" y="4" width="8" height="8" rx="1.2" />
+    </svg>
+  );
+}
+
+/** Grid sizes, like a file browser: nine small squares, four, one big. */
+export function IconGridSmall() {
+  return (
+    <svg {...baseProps} fill="currentColor" stroke="none">
+      {[2.5, 6.75, 11].flatMap((y) => [2.5, 6.75, 11].map((x) => <rect key={`${x}-${y}`} x={x} y={y} width="3" height="3" rx="0.6" />))}
+    </svg>
+  );
+}
+
+export function IconGridMedium() {
+  return (
+    <svg {...baseProps} fill="currentColor" stroke="none">
+      {[2.5, 8.75].flatMap((y) => [2.5, 8.75].map((x) => <rect key={`${x}-${y}`} x={x} y={y} width="4.75" height="4.75" rx="0.9" />))}
+    </svg>
+  );
+}
+
+export function IconGridLarge() {
+  return (
+    <svg {...baseProps} fill="currentColor" stroke="none">
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1.6" />
+    </svg>
+  );
+}
+
+export function IconSearch() {
+  return (
+    <svg {...baseProps}>
+      <circle cx="7" cy="7" r="4.2" />
+      <path d="M10.2 10.2 13.5 13.5" />
+    </svg>
+  );
+}
+
+export function IconClose() {
+  return (
+    <svg {...baseProps}>
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+export function IconSparkle() {
+  return (
+    <svg {...baseProps}>
+      <path d="M8 2.5 9.3 6.7 13.5 8 9.3 9.3 8 13.5 6.7 9.3 2.5 8 6.7 6.7Z" />
+    </svg>
+  );
+}

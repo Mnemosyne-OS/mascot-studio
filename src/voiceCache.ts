@@ -25,8 +25,13 @@ export interface VoiceSignatureInput {
   speed?: number;
 }
 
+/** A line as the cache names it (markup and `|` removed): the last field of a signature. */
+export function voiceText(caption: string): string {
+  return caption.replace(/[*_#`~|]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export function makeVoiceSignature(input: VoiceSignatureInput): string {
-  const cleanText = input.caption.replace(/[*_#`~|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanText = voiceText(input.caption);
   const engine = (input.engine || 'qwen3').trim().toLowerCase();
   const voice = (input.voice || 'fr').trim();
   const clone = engine === 'qwen3' ? (input.clone ?? '').trim() : '';
@@ -172,6 +177,50 @@ export async function writeCachedVoiceBuffer(sig: string, buffer: AudioBuffer): 
       console.warn('[mascot-studio] voice cache write failed:', err);
       db.close();
       resolve();
+    }
+  });
+}
+
+/** The spoken text a signature names (`engine|voice|clone|speed|text`). */
+export function textOfSignature(sig: string): string {
+  return sig.split('|').slice(4).join('|');
+}
+
+/**
+ * Deletes every cached voice that speaks one of `texts`, whatever its engine, voice or speed
+ * (a deleted montage's lines, in every voice they were generated in). Resolves with the count.
+ */
+export async function deleteCachedVoicesByText(texts: ReadonlySet<string>): Promise<number> {
+  if (texts.size === 0) return 0;
+  const db = await openCacheDb();
+  if (!db) return 0;
+  return new Promise((resolve) => {
+    let removed = 0;
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const cursorReq = tx.objectStore(STORE_NAME).openCursor();
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) return;
+        if (texts.has(textOfSignature(String(cursor.key)))) {
+          cursor.delete();
+          removed += 1;
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(removed);
+      };
+      tx.onerror = () => {
+        console.warn('[mascot-studio] voice cache cleanup error:', tx.error);
+        db.close();
+        resolve(0);
+      };
+    } catch (err) {
+      console.warn('[mascot-studio] voice cache cleanup failed:', err);
+      db.close();
+      resolve(0);
     }
   });
 }

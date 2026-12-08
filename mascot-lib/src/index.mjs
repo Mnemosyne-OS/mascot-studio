@@ -34,6 +34,9 @@ import {
   FX_EFFECTS,
   FX_IDS,
   drawSceneBackground,
+  drawSceneBackgroundCropped,
+  decorCoverBox,
+  DECOR_ASPECT,
   drawSceneFxClip,
 } from './backgrounds.mjs';
 import {
@@ -100,6 +103,9 @@ export {
   FX_EFFECTS,
   FX_IDS,
   drawSceneBackground,
+  drawSceneBackgroundCropped,
+  decorCoverBox,
+  DECOR_ASPECT,
   drawSceneFxClip,
   SCENARIO_PRESETS,
   VIDEO_FORMATS,
@@ -398,7 +404,13 @@ export function createMascotActor(config = {}) {
 /**
  * Renders one frame of a multi-beat mascot scenario timeline (including placement tweening
  * and optional speech/terminal bubble) onto a Canvas 2D context.
+ * `opts.drawActor(ctx, spec, localT)` and `opts.drawBackdrop(ctx, width, height, t)` let an app draw
+ * an actor or the backdrop itself (an imported video); each returns true when it drew.
  */
 export function drawScenarioFrame(ctx, timeline, t = 0, opts = {}) {
-  return renderScenarioCanvas(ctx, drawMascot, timeline, t, opts);
+  // An app may draw some actors itself (a character the library does not know):
+  // `drawActor` returns true when it drew the actor, false to let the library draw it
+  const custom = opts.drawActor;
+  const draw = typeof custom === 'function' ? (c, spec, lt) => (custom(c, spec, lt) ? null : drawMascot(c, spec, lt)) : drawMascot;
+  return renderScenarioCanvas(ctx, draw, timeline, t, opts);
 }

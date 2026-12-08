@@ -294,6 +294,23 @@ declare module '@mascot-engine' {
     spec: MascotSpec;
   }
 
+  export function drawSceneBackground(
+    ctx: CanvasRenderingContext2D,
+    backgroundId?: string,
+    t?: number,
+    width?: number,
+    height?: number
+  ): void;
+  /** Draws the backdrop cropped to the frame (16:9 cover box, centred), never stretched. */
+  export function drawSceneBackgroundCropped(
+    ctx: CanvasRenderingContext2D,
+    backgroundId?: string,
+    t?: number,
+    width?: number,
+    height?: number
+  ): void;
+  export function decorCoverBox(width: number, height: number, aspect?: number): { x: number; y: number; w: number; h: number };
+  export const DECOR_ASPECT: number;
   export const BACKGROUNDS: BackgroundMeta[];
   export const BACKGROUND_IDS: string[];
   export const FX_EFFECTS: FxMeta[];
@@ -326,7 +343,18 @@ declare module '@mascot-engine' {
     ctx: CanvasRenderingContext2D,
     timeline: Partial<ScenarioTimeline> | Partial<ScenarioBeat>[],
     t?: number,
-    opts?: { width?: number; height?: number; loop?: boolean; lookX?: number; lookY?: number; speechRms?: number | null }
+    opts?: {
+      width?: number;
+      height?: number;
+      loop?: boolean;
+      lookX?: number;
+      lookY?: number;
+      speechRms?: number | null;
+      /** Draws an actor itself; true when drawn, false to let the library draw it. */
+      drawActor?: (ctx: CanvasRenderingContext2D, spec: MascotSpec, localT: number) => boolean;
+      /** Draws the backdrop itself (an imported video); true when drawn. */
+      drawBackdrop?: (ctx: CanvasRenderingContext2D, width: number, height: number, t: number) => boolean;
+    }
   ): TimelineEvaluation;
   export function serializeTimelineJson(timeline: Partial<ScenarioTimeline> | Partial<ScenarioBeat>[]): string;
   export function parseTimelineJson(rawText: string): ReturnType<typeof normalizeTimeline>;

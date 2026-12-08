@@ -17,6 +17,8 @@ export const inHost = (): boolean => window.parent !== window;
 
 export const NAME_TRIES = 20;
 export const WRITE_TIMEOUT_MS = 30_000;
+/** The app's copy is a small JSON: past this, the call is treated as failed (the SDK default is minutes). */
+export const STATE_TIMEOUT_MS = 15_000;
 
 export type SaveOutcome =
   | { kind: 'saved'; path: string; bytes: number }
@@ -24,16 +26,34 @@ export type SaveOutcome =
 
 const codeOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** The app's copy of this studio's state, as last read or written (null before the first read). */
+let hostCopy: Record<string, unknown> | null = null;
+/** Writes run one after the other, so two merges never read the same base. */
+let hostQueue: Promise<unknown> = Promise.resolve();
+
 export async function loadHostState(): Promise<Record<string, unknown> | null> {
   if (!inHost()) return null;
-  const res = await sdk.invoke<{ state?: unknown } | null>('state.get');
+  const res = await sdk.invoke<{ state?: unknown } | null>('state.get', undefined, STATE_TIMEOUT_MS);
   const st = res?.state;
-  return st && typeof st === 'object' && !Array.isArray(st) ? (st as Record<string, unknown>) : null;
+  const state = st && typeof st === 'object' && !Array.isArray(st) ? (st as Record<string, unknown>) : null;
+  hostCopy = state ?? {};
+  return state;
 }
 
-export async function saveHostState(state: Record<string, unknown>): Promise<void> {
-  if (!inHost()) return;
-  await sdk.invoke('state.set', { state });
+/**
+ * Saves some keys of the app's copy and keeps the others. `state.set` replaces the whole
+ * object: on 2026-12-07 the 0.2 cast save wiped the favourites and voice profiles 0.1 kept there.
+ */
+export function mergeHostState(patch: Record<string, unknown>): Promise<void> {
+  if (!inHost()) return Promise.resolve();
+  const run = hostQueue.then(async () => {
+    const base = hostCopy ?? (await loadHostState()) ?? {};
+    const next = { ...base, ...patch };
+    await sdk.invoke('state.set', { state: next }, STATE_TIMEOUT_MS);
+    hostCopy = next;
+  });
+  hostQueue = run.catch((err) => console.warn('[mascot-studio] app copy not saved:', err));
+  return run;
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {

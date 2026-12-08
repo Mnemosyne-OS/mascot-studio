@@ -1,0 +1,1050 @@
+/*
+ * MascotStudio screens (style-cartouche §0-§13): the app's theme variables only, with
+ * standalone fallbacks; desktop density (32 px controls); one scroll per pane; the layout
+ * follows the window's width through a container query, never the screen's.
+ */
+
+:root {
+  --ms-muted: var(--text-muted, #9a96a6);
+  --ms-line: var(--border-subtle, rgba(255, 255, 255, 0.08));
+  --ms-panel: var(--bg-panel, rgba(255, 255, 255, 0.03));
+  --ms-surface: var(--bg-surface, rgba(255, 255, 255, 0.045));
+  --ms-accent: var(--accent, #8b5cf6);
+  --ms-accent-soft: var(--accent-soft, rgba(139, 92, 246, 0.18));
+  --ms-on-accent: var(--text-on-accent, #ffffff);
+  --track-name-w: 84px;
+}
+
+button,
+select,
+input:not([type='range']):not([type='checkbox']):not([type='color']) {
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+  button,
+  select,
+  input:not([type='range']):not([type='checkbox']):not([type='color']) {
+    min-height: 40px;
+  }
+}
+
+.muted {
+  color: var(--ms-muted);
+}
+.small {
+  font-size: 12px;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.spacer {
+  flex: 1;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.row.end {
+  justify-content: flex-end;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.stack {
+  display: grid;
+  gap: 4px;
+}
+h2,
+h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Shell ---------- */
+.app {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  min-height: 0;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ms-line);
+  min-width: 0;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  min-width: 0;
+}
+.tabs button {
+  background: transparent;
+  border-color: transparent;
+  white-space: nowrap;
+}
+.banner {
+  margin: 8px 12px 0;
+}
+.body {
+  min-height: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+/* Cards */
+.card {
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-line);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ms-line);
+  font-size: 11.5px;
+  color: var(--text-secondary, #c9c5d3);
+  background: transparent;
+}
+button.tag {
+  min-height: 24px;
+}
+.tag.info {
+  color: var(--accent-info-text, #7cc4ff);
+}
+.tag.removable {
+  cursor: pointer;
+}
+.status {
+  margin: 0;
+  font-size: 12px;
+}
+.status.ok {
+  color: var(--accent-success-text, #6ad49b);
+}
+.status.err {
+  color: var(--accent-danger-text, #ff7b7b);
+}
+.status.busy {
+  color: var(--accent-info-text, #7cc4ff);
+}
+button.danger {
+  color: var(--accent-danger-text, #ff7b7b);
+}
+button.round {
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+button.wide {
+  width: 100%;
+}
+.icon-btn.info {
+  color: var(--accent-info-text, #7cc4ff);
+}
+
+/* Chosen tiles get the ✓ badge (§2) */
+.chip-tile {
+  position: relative;
+  min-height: 28px !important;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.chip-tile.chosen::after {
+  content: '✓';
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ms-accent);
+  color: var(--ms-on-accent);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.swatch {
+  width: 26px;
+  height: 26px;
+  min-height: 26px !important;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ms-line);
+}
+.swatch.small {
+  width: 14px;
+  height: 14px;
+  min-height: 14px !important;
+  display: inline-block;
+  border-width: 1px;
+}
+input[type='range'] {
+  width: 100%;
+  min-width: 0;
+}
+.swatch.chosen {
+  outline: 2px solid var(--ms-accent);
+  outline-offset: 2px;
+}
+input[type='color'] {
+  width: 32px;
+  height: 28px;
+  padding: 2px;
+}
+
+.thumb {
+  display: block;
+  object-fit: contain;
+}
+.thumb-empty {
+  border-radius: 50%;
+  background: var(--ms-panel);
+  border: 1px dashed var(--ms-line);
+}
+
+/* Hidden stages that must keep working: inside the viewport and transparent, never moved out of
+   it or display:none (Chromium lowers the priority of frames it does not lay out on screen) */
+.offstage {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  width: 540px;
+  height: 540px;
+  opacity: 0;
+  pointer-events: none;
+}
+/* The stage page has no color-scheme: the frame must not declare another one, or Chromium
+   paints an opaque white canvas behind the transparent page */
+.stage-frame,
+.capture-stage {
+  color-scheme: normal;
+}
+.capture-stage {
+  width: 540px;
+  height: 540px;
+  border: 0;
+  background: transparent;
+}
+
+/* Three panes: one scroll each; one column and one scroll when the window is narrow */
+.deck,
+.char,
+.montage {
+  height: 100%;
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  min-height: 0;
+}
+.deck {
+  grid-template-columns: 210px minmax(0, 1fr);
+}
+.char {
+  grid-template-columns: 300px minmax(0, 1fr) 340px;
+}
+.montage {
+  grid-template-columns: 270px minmax(0, 1fr) 340px;
+}
+.deck > *,
+.char > *,
+.montage > * {
+  min-height: 0;
+  overflow: auto;
+}
+@container (max-width: 1080px) {
+  .char,
+  .montage {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+  .char > :last-child,
+  .montage > :last-child {
+    grid-column: 1 / -1;
+    overflow: visible;
+  }
+  .char,
+  .montage {
+    overflow: auto;
+    height: 100%;
+    align-content: start;
+  }
+  /* One scroll for the whole view: the panes take their content's height */
+  .char > *,
+  .montage > * {
+    overflow: visible;
+    min-height: auto;
+  }
+}
+@container (max-width: 840px) {
+  .deck,
+  .char,
+  .montage {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+  .deck,
+  .char,
+  .montage {
+    align-content: start;
+  }
+  .deck > *,
+  .char > *,
+  .montage > * {
+    overflow: visible;
+    min-height: auto;
+  }
+}
+
+/* ---------- Deck ---------- */
+.deck-filters {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.side-title {
+  margin: 8px 0 2px;
+  font-size: 11.5px;
+  color: var(--ms-muted);
+}
+.side-row {
+  justify-content: space-between;
+  background: transparent;
+  border-color: transparent;
+}
+.deck-main {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 8px;
+  overflow: hidden !important;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 140px;
+  padding: 0 8px;
+  border: 1px solid var(--border-focus, rgba(255, 255, 255, 0.12));
+  border-radius: 7px;
+  background: var(--ms-surface);
+}
+.search input {
+  border: 0;
+  background: transparent;
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+.deck-scroll {
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+@container (max-width: 840px) {
+  .deck-main {
+    overflow: visible !important;
+  }
+  .deck-scroll {
+    overflow: visible;
+  }
+}
+.deck-group {
+  display: grid;
+  gap: 8px;
+}
+.deck-group h2 {
+  margin: 0;
+}
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+.group-toggle svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ms-muted);
+}
+/* The card that makes a new Chubi: the same frame as a character, dashed and empty */
+.char-card.new-card {
+  border-style: dashed;
+  background: transparent;
+  color: var(--ms-muted);
+}
+.char-card.new-card:hover {
+  color: var(--text-primary, inherit);
+  border-color: color-mix(in srgb, var(--accent, #7c6cf0) 55%, transparent);
+}
+.new-card-art {
+  display: grid;
+  place-items: center;
+}
+.new-card-art svg {
+  width: 32px;
+  height: 32px;
+}
+.card-grid {
+  display: grid;
+  gap: 8px;
+}
+.card-grid.size-s {
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+}
+.card-grid.size-m {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.card-grid.size-l {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+.char-card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-line);
+  align-content: start;
+}
+.char-card-art {
+  display: grid;
+  place-items: center;
+}
+.char-card-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.char-card-meta {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.fav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--accent-warning-text, #f3c969);
+}
+.fav svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---------- Character ---------- */
+.char-col {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.name-input {
+  font-size: 16px;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+}
+.name-input:hover,
+.name-input:focus {
+  border-color: var(--border-focus, rgba(255, 255, 255, 0.12));
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  text-align: center;
+}
+.stats > div {
+  display: grid;
+  padding: 6px 2px;
+  border-radius: 8px;
+  background: var(--ms-panel);
+}
+.stats strong {
+  font-size: 16px;
+}
+.trait-input {
+  min-height: 24px !important;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  width: 120px;
+}
+.voice-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.form-grid label,
+.slider {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ms-muted);
+}
+textarea {
+  resize: vertical;
+  min-height: 56px;
+}
+.char-stage {
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  overflow: hidden !important;
+}
+@container (max-width: 1080px) {
+  .char-stage {
+    overflow: visible !important;
+    grid-template-rows: auto minmax(320px, 60vh) auto auto auto;
+  }
+}
+.stage-box {
+  position: relative;
+  min-height: 0;
+  border-radius: 10px;
+  background: var(--ms-panel);
+  border: 1px solid var(--ms-line);
+  overflow: hidden;
+}
+.stage-frame,
+.stage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+}
+.stage-badge {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+}
+.stage-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--ms-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--ms-accent) 55%, transparent);
+}
+.nodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 6px;
+}
+.node {
+  display: grid;
+  justify-items: start;
+  gap: 0;
+  padding: 4px 10px;
+  text-align: left;
+}
+.node span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ms-accent) 45%, transparent);
+  background: var(--ms-panel);
+}
+/* An element's palette floats on the stage's right side (fixed, moved by its title bar).
+   Compact rows and no inner scroll: everything an element has fits at once */
+.palette {
+  position: fixed;
+  z-index: 50;
+  width: 264px;
+  max-height: calc(100vh - 8px);
+  display: grid;
+  grid-template-rows: auto auto;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ms-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--bg-void, #101014) 94%, transparent);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--bg-void, #000) 45%, transparent);
+  font-size: 12px;
+}
+.palette-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 2px 0 6px;
+  border-bottom: 1px solid var(--ms-line);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.palette-head:active {
+  cursor: grabbing;
+}
+.palette-head strong {
+  flex: 1;
+  font-size: 12px;
+}
+.palette-head .grip {
+  color: var(--ms-muted);
+  font-size: 12px;
+}
+.palette-head .icon-btn {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  font-size: 11px;
+}
+.palette-head .tag {
+  min-height: 18px;
+  font-size: 10.5px;
+}
+.palette-body {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 6px;
+  padding: 8px;
+}
+.palette .chips {
+  gap: 4px;
+}
+.palette .chip-tile {
+  min-height: 24px !important;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+.palette .chip-tile.chosen::after {
+  top: -6px;
+  right: -6px;
+  width: 14px;
+  height: 14px;
+  font-size: 9px;
+}
+/* label | control | value, one 24 px line each */
+.pal-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--ms-muted);
+}
+.pal-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pal-row output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, #c9c5d3);
+}
+.pal-row > .swatches,
+.pal-row > .segmented {
+  grid-column: 2 / -1;
+}
+.pal-row input[type='range'] {
+  height: 16px;
+  margin: 0;
+}
+.palette .swatches {
+  gap: 4px;
+}
+.palette .swatch {
+  width: 18px;
+  height: 18px;
+  min-height: 18px !important;
+  border-width: 1px;
+}
+.palette .swatch.chosen {
+  outline-offset: 1px;
+}
+.palette input[type='color'] {
+  width: 24px;
+  height: 20px;
+  min-height: 20px;
+  padding: 1px;
+}
+.palette .segmented button {
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+}
+.silhouette {
+  width: 100%;
+  height: 124px;
+  border-radius: 8px;
+  background: var(--ms-panel);
+  border: 1px solid var(--ms-line);
+  touch-action: none;
+}
+.silhouette .axis {
+  stroke: var(--ms-line);
+  stroke-width: 1;
+}
+.silhouette .body {
+  fill-opacity: 0.6;
+  stroke: var(--text-primary, currentColor);
+  stroke-width: 2;
+}
+.silhouette .handle {
+  cursor: grab;
+}
+.silhouette .handle circle {
+  fill: color-mix(in srgb, var(--ms-accent) 55%, var(--ms-panel));
+  stroke: var(--text-primary, currentColor);
+  stroke-width: 1.5;
+}
+.silhouette .handle.active circle {
+  fill: var(--ms-accent);
+}
+.silhouette .handle text {
+  fill: var(--text-primary, currentColor);
+  font-size: 12px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .palette {
+    animation: palette-in 0.14s ease-out;
+  }
+}
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.mood-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+}
+.mood-tile {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--ms-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.mood-main {
+  flex: 1;
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  min-width: 0;
+}
+.star {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ms-muted);
+  min-width: 32px;
+  padding: 0;
+}
+.star.on {
+  color: var(--accent-warning-text, #f3c969);
+}
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.add-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 6px;
+}
+
+/* ---------- Montage ---------- */
+.montage-side {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.format-tile {
+  gap: 6px;
+}
+.format-shape {
+  display: inline-block;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+.cast-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px;
+}
+.cast-tile {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px;
+  font-size: 11.5px;
+}
+.cast-tile span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.montage-main {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  overflow: hidden !important;
+}
+@container (max-width: 1080px) {
+  .montage-main,
+  .char-stage {
+    align-self: start;
+  }
+  .montage-main {
+    overflow: visible !important;
+    grid-template-rows: auto minmax(360px, 70vh) auto auto;
+  }
+}
+.title-input {
+  flex: 1;
+  min-width: 120px;
+  font-weight: 600;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.preview-box {
+  position: relative;
+  min-height: 0;
+  border-radius: 10px;
+  background: var(--ms-panel);
+  border: 1px solid var(--ms-line);
+  overflow: hidden;
+}
+/* The whole frame always shows: the canvas fills the box and keeps its ratio inside it */
+.preview {
+  position: absolute;
+  inset: 8px;
+  width: calc(100% - 16px);
+  height: calc(100% - 16px);
+  object-fit: contain;
+}
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+.timeline {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 6px 0;
+  cursor: pointer;
+  user-select: none;
+}
+.track {
+  display: grid;
+  grid-template-columns: var(--track-name-w) minmax(0, 1fr);
+  align-items: center;
+  min-height: 26px;
+}
+.track-name {
+  font-size: 11.5px;
+  color: var(--ms-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 6px;
+}
+.track-lane {
+  position: relative;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--ms-panel);
+}
+.clip {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: 1px dashed var(--border-focus, rgba(255, 255, 255, 0.2));
+  background: var(--ms-surface);
+}
+.clip.voiced {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--ms-accent) 60%, transparent);
+  background: var(--ms-accent-soft);
+}
+.clip.video {
+  border-style: solid;
+  color: var(--accent-info-text, #7cc4ff);
+}
+.clip.sub {
+  color: var(--ms-muted);
+}
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ms-accent);
+  pointer-events: none;
+}
+.proposal {
+  border-color: color-mix(in srgb, var(--ms-accent) 55%, transparent);
+}
+.script-preview {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 12px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--ms-panel);
+}
+textarea.script {
+  min-height: 200px;
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Code', Consolas, monospace);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ms-panel);
+  overflow: hidden;
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--ms-accent);
+  transition: width 0.25s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---------- Confirmation (components/ConfirmDialog.tsx) ---------- */
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg-void, #000) 55%, transparent);
+}
+.confirm {
+  display: grid;
+  gap: 16px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ms-line);
+  background: color-mix(in srgb, var(--bg-void, #101014) 96%, transparent);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-void, #000) 50%, transparent);
+}
+.confirm h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.confirm-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

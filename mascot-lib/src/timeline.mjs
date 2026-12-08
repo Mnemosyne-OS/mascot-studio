@@ -10,7 +10,7 @@
 import { MASCOTS } from './catalog.mjs';
 import { clamp, easeOutBack, easeOutCubic, lerp } from './motion.mjs';
 import { resolvePalette } from './palettes.mjs';
-import { computeSceneShake, drawSceneBackground, drawSceneFxClip } from './backgrounds.mjs';
+import { computeSceneShake, drawSceneBackgroundCropped, drawSceneFxClip } from './backgrounds.mjs';
 import { drawStageProp } from './props.mjs';
 import { normalizeMusicTrack } from './musicAudio.mjs';
 
@@ -3155,8 +3155,10 @@ export function renderScenarioCanvas(ctx, drawMascotFn, timelineInput, t = 0, op
   ctx.save();
   if (sx !== 0 || sy !== 0) ctx.translate(sx, sy);
 
-  // 1. Designed background
-  drawSceneBackground(ctx, evalState.timeline.background, evalState.time, width, height);
+  // 1. The app's own backdrop (an imported video) when it has one, else the designed
+  // background, cropped to the format (never stretched)
+  const ownBackdrop = typeof opts.drawBackdrop === 'function' && opts.drawBackdrop(ctx, width, height, evalState.time);
+  if (!ownBackdrop) drawSceneBackgroundCropped(ctx, evalState.timeline.background, evalState.time, width, height);
 
   // 2. Background FX layer & behind-actors independent props
   for (const fxClip of evalState.activeFx) {

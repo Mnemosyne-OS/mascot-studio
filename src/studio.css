@@ -164,6 +164,22 @@
   flex: none;
 }
 
+/* A montage of the list: open it, or delete it (after a confirmation) */
+.ms-montage-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ms-montage-row .icon-btn {
+  flex: none;
+  opacity: 0.55;
+}
+.ms-montage-row:hover .icon-btn,
+.ms-montage-row .icon-btn:focus-visible {
+  opacity: 1;
+}
+
 .ms-star-btn {
   padding: 4px 6px;
   min-width: 26px;
@@ -417,9 +433,14 @@
   flex-direction: column;
   gap: 10px;
   width: 100%;
+  /* One scroll for the whole montage; the timeline below stays pinned to its bottom edge */
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .ms-nle-top {
+  flex: none;
   display: grid;
   grid-template-columns: 220px minmax(280px, 1fr) 296px;
   gap: 10px;
@@ -433,7 +454,7 @@
 
 .ms-nle-stage {
   width: 100%;
-  max-width: 640px;
+  max-width: min(640px, max(284px, calc((100vh - 570px) * 16 / 9)));
   margin: 0 auto;
   aspect-ratio: 16 / 9;
   min-height: 180px;
@@ -441,12 +462,12 @@
 }
 
 .ms-nle-stage.fmt-9-16 {
-  max-width: 228px;
+  max-width: min(228px, max(90px, calc((100vh - 570px) * 9 / 16)));
   aspect-ratio: 9 / 16;
 }
 
 .ms-nle-stage.fmt-1-1 {
-  max-width: 360px;
+  max-width: min(360px, max(160px, calc(100vh - 570px)));
   aspect-ratio: 1 / 1;
 }
 
@@ -506,6 +527,15 @@
   max-height: none;
   min-width: 0;
   max-width: 100%;
+  /* Always in sight, whatever the screen's height: what scrolls passes behind it */
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  order: 2;
+  flex: none;
+  background-color: var(--bg-panel, #17151f);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 -8px 18px rgba(0, 0, 0, 0.28);
 }
 
 .ms-nle-toolbar {
@@ -1227,6 +1257,9 @@
 
 /* Collapsible Categorized Asset Drawer right above the Timeline */
 .ms-nle-drawer {
+  /* After the timeline: scrolled to, both are in sight for a drag from one to the other */
+  order: 3;
+  flex: none;
   padding: 6px 10px;
   display: flex;
   flex-direction: column;

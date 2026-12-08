@@ -1,0 +1,117 @@
+/**
+ * Drives one fur stage (`fur/stage.html?puppet`) living in an iframe of the same origin.
+ * Orders go by postMessage (`cfg`, `mood`, `move`, `talk`, `amp`, `listen`, `pose`, `scenario`);
+ * the stage answers `puppetReady` once, and `snapshot` with a transparent PNG.
+ * In capture mode (`&capture`) the stage does not animate by itself: `frame()` steps it by
+ * 1/30 s and its WebGL canvas is read in the same task, which is how the montage draws it.
+ */
+import type { FurConfig } from '../model/characters';
+
+export interface FurOrder {
+  cfg?: FurConfig;
+  mood?: string;
+  move?: string;
+  talk?: boolean;
+  listen?: boolean;
+  amp?: number;
+  bubble?: string;
+  scenario?: string | null;
+  pose?: Partial<Record<'x' | 'y' | 'ry' | 'rz' | 'gx' | 'gy' | 's', number>>;
+}
+
+const READY_TIMEOUT_MS = 15_000;
+const SNAPSHOT_TIMEOUT_MS = 8_000;
+
+/** Relative to the page: the cartridge is built with `base: './'` and `fur/` sits beside index.html. */
+export function furStageUrl(capture: boolean): string {
+  return `fur/stage.html?puppet${capture ? '&capture' : ''}`;
+}
+
+type StageWindow = Window & { __frame?: () => void };
+
+export class FurPuppet {
+  readonly ready: Promise<void>;
+  private readonly frameEl: HTMLIFrameElement;
+  private snapSeq = 0;
+  private readonly pending = new Map<string, { resolve: (png: string) => void; reject: (e: Error) => void }>();
+  private readonly onMessage: (e: MessageEvent) => void;
+  private disposed = false;
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(frameEl: HTMLIFrameElement) {
+    this.frameEl = frameEl;
+    let markReady: () => void = () => undefined;
+    let markFailed: (e: Error) => void = () => undefined;
+    this.ready = new Promise<void>((resolve, reject) => {
+      markReady = resolve;
+      markFailed = reject;
+    });
+    const timer = setTimeout(() => markFailed(new Error('FUR_STAGE_TIMEOUT')), READY_TIMEOUT_MS);
+    this.readyTimer = timer;
+    this.onMessage = (e: MessageEvent) => {
+      if (e.source !== frameEl.contentWindow) return;
+      const m = (e.data ?? {}) as { puppetReady?: boolean; snapshot?: string; png?: string; error?: string };
+      if (m.puppetReady) {
+        clearTimeout(timer);
+        this.readyTimer = null;
+        markReady();
+      }
+      if (m.snapshot && this.pending.has(m.snapshot)) {
+        const p = this.pending.get(m.snapshot)!;
+        this.pending.delete(m.snapshot);
+        if (m.png) p.resolve(m.png);
+        else p.reject(new Error(m.error || 'SNAPSHOT_FAILED'));
+      }
+    };
+    window.addEventListener('message', this.onMessage);
+    // A rejected ready that nobody awaits would surface as an unhandled rejection
+    this.ready.catch((err) => console.error('[mascot-studio] fur stage did not start:', err));
+  }
+
+  send(order: FurOrder): void {
+    if (this.disposed) return;
+    this.frameEl.contentWindow?.postMessage(order, '*');
+  }
+
+  /** A posed, transparent 180 px PNG of the creature as configured now. */
+  snapshot(mood = ''): Promise<string> {
+    const id = `s${++this.snapSeq}`;
+    return new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('SNAPSHOT_TIMEOUT'));
+      }, SNAPSHOT_TIMEOUT_MS);
+      this.pending.set(id, {
+        resolve: (png) => {
+          clearTimeout(timer);
+          resolve(png);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      });
+      this.frameEl.contentWindow?.postMessage({ snapshot: id, mood }, '*');
+    });
+  }
+
+  /** Capture mode only: steps the stage one frame (1/30 s). */
+  frame(): void {
+    const w = this.frameEl.contentWindow as StageWindow | null;
+    w?.__frame?.();
+  }
+
+  /** The stage's WebGL canvas. */
+  canvas(): HTMLCanvasElement | null {
+    return this.frameEl.contentDocument?.querySelector<HTMLCanvasElement>('#view canvas') ?? null;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    // A stage taken down before it answered did not fail: nobody waits for it any more
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    window.removeEventListener('message', this.onMessage);
+    for (const p of this.pending.values()) p.reject(new Error('DISPOSED'));
+    this.pending.clear();
+  }
+}

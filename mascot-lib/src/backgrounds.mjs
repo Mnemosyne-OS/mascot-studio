@@ -510,6 +510,33 @@ export function drawSceneBackground(ctx, backgroundId = 'transparent', t = 0, wi
   }
 }
 
+/** The aspect ratio the decors are designed for (the 16:9 landscape format). */
+export const DECOR_ASPECT = 16 / 9;
+
+/**
+ * The box a decor is drawn in so it covers a `width` x `height` frame without distortion:
+ * at least the frame, at the decor's own aspect, centred (`x`, `y` are zero or negative).
+ */
+export function decorCoverBox(width, height, aspect = DECOR_ASPECT) {
+  const w = Math.max(width, height * aspect);
+  const h = Math.max(height, width / aspect);
+  return { x: (width - w) / 2, y: (height - h) / 2, w, h };
+}
+
+/**
+ * Draws the backdrop for a frame of any format by cropping it, never stretching it: the decor is
+ * drawn in its 16:9 cover box and the frame keeps its centre. A 9:16 short shows the middle of
+ * the scene with the floor at the same height, instead of hills and windows squeezed sideways.
+ */
+export function drawSceneBackgroundCropped(ctx, backgroundId = 'transparent', t = 0, width = 680, height = 680) {
+  if (!backgroundId || backgroundId === 'transparent') return;
+  const box = decorCoverBox(width, height);
+  ctx.save();
+  ctx.translate(box.x, box.y);
+  drawSceneBackground(ctx, backgroundId, t, box.w, box.h);
+  ctx.restore();
+}
+
 /**
  * Draws an animated background FX clip (rain, sun, explosion bomb, fire, lightning, snow, matrix, sparkles).
  * `layer` is 'back' (rendered before actors) or 'front' (rendered in front of actors).

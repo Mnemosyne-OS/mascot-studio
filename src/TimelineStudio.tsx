@@ -14,7 +14,6 @@ import {
   MASCOTS,
   MUSIC_TRACKS,
   PROPS,
-  SCENARIO_PRESETS,
   STAGE_PROPS,
   STYLES,
   THEMES,
@@ -76,6 +75,12 @@ import {
   type CharacterVoiceProfile,
 } from './voiceProfiles';
 import { makeVoiceSignature, readCachedVoiceBuffer, writeCachedVoiceBuffer } from './voiceCache';
+import { FurStage } from './components/Stages';
+import { castActorId, castIdOf, castIdsIn, castVoiceProfile, FurActorRig } from './montage/castActors';
+import { drawVideoCover, syncBackdropVideo, whenVideoReady, type BackdropVideo } from './montage/backdropVideo';
+import type { MontageSummary } from './montage/useLegacyTimeline';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import type { Character } from './model/characters';
 import {
   IconCamera,
   IconChevronLeft,
@@ -273,7 +278,8 @@ function computeStageLayout(
   norm: NormalizedTimeline,
   ev: TimelineEvaluation,
   width: number,
-  height: number
+  height: number,
+  nameOf: (mascot: string) => string
 ): { portrait: boolean; actors: CanvasActorLayout[]; stageItems: CanvasStageItemLayout[] } {
   const portrait = height > width * 1.15;
   const multi = ev.activeActors.length > 1;
@@ -290,7 +296,6 @@ function computeStageLayout(
     const cy = portrait
       ? height * (hasCaptions ? 0.62 : 0.56) + actor.offsetY * height * 0.65
       : height * (hasCaptions ? 0.58 : 0.52) + actor.offsetY * height;
-    const meta = MASCOTS.find((m) => m.id === actor.clip.mascot);
     return {
       trackIndex: actor.trackIndex,
       clipIndex: actor.clipIndex,
@@ -298,7 +303,7 @@ function computeStageLayout(
       cx,
       cy,
       baseSize,
-      label: `V${actor.trackIndex + 1} · ${meta?.name ?? actor.clip.mascot}`,
+      label: `V${actor.trackIndex + 1} · ${nameOf(actor.clip.mascot)}`,
     };
   });
 
@@ -345,8 +350,27 @@ interface TimelineStudioProps {
   clipAudioMapRef?: React.MutableRefObject<Map<string, AudioBuffer>>;
   sharedTtsCtxRef?: React.MutableRefObject<AudioContext | null>;
   tlDiagRef?: React.MutableRefObject<{ playing: boolean; audioState: string }>;
+  /** The person's characters: fur creatures play in the montage as `cast:<id>` clips. */
+  cast?: Character[];
+  /** A cast character's voice set from the montage goes back to the character. */
+  onCastVoice?: (characterId: string, profile: CharacterVoiceProfile) => void;
+  /** An imported video drawn in place of the designed backdrop (montage/backdropVideo.ts). */
+  backdropVideo?: BackdropVideo | null;
+  onBackdropVideo?: (file: File | null) => Promise<void>;
+  /** The person's montages (montage/montageLibrary.ts); without them the list is not shown. */
+  montages?: MontageSummary[];
+  currentMontageId?: string;
+  onSwitchMontage?: (id: string) => void;
+  onNewMontage?: () => void;
+  /** Deletes a montage and its voices; resolves with the count of voices deleted. */
+  onDeleteMontage?: (id: string) => Promise<number>;
   t: (key: Key, vars?: Record<string, string | number>) => string;
 }
+
+const NO_CAST: Character[] = [];
+// Backdrop picker values that are not decors
+const VIDEO_BACKDROP = '__video__';
+const IMPORT_VIDEO = '__import-video__';
 
 export function clonePresetTimeline(preset: ScenarioTimeline): ScenarioTimeline {
   const norm = normalizeTimeline(preset);
@@ -419,14 +443,78 @@ export default function TimelineStudio({
   setSelectedIdx,
   time,
   setTime,
-  voiceProfiles,
-  onSaveVoiceProfile,
+  voiceProfiles: savedVoiceProfiles,
+  onSaveVoiceProfile: saveVoiceProfile,
   speakAllActionRef,
   clipAudioMapRef,
   sharedTtsCtxRef,
   tlDiagRef,
+  cast = NO_CAST,
+  onCastVoice,
+  backdropVideo = null,
+  onBackdropVideo,
+  montages,
+  currentMontageId,
+  onSwitchMontage,
+  onNewMontage,
+  onDeleteMontage,
   t,
 }: TimelineStudioProps) {
+  const [deleting, setDeleting] = useState<MontageSummary | null>(null);
+  // A cast character's clips speak with the character's own voice, and a voice chosen here goes
+  // back to the character: one voice per character, wherever it is set
+  const voiceProfiles = useMemo(() => {
+    const out = { ...savedVoiceProfiles };
+    for (const c of cast) out[castActorId(c)] = castVoiceProfile(c);
+    return out;
+  }, [cast, savedVoiceProfiles]);
+  const onSaveVoiceProfile = useCallback(
+    (mascotId: string, profile: CharacterVoiceProfile) => {
+      const id = castIdOf(mascotId);
+      if (!id) saveVoiceProfile(mascotId, profile);
+      else if (onCastVoice) onCastVoice(id, profile);
+      else console.warn('[mascot-studio] no place to keep the voice of', mascotId);
+    },
+    [onCastVoice, saveVoiceProfile]
+  );
+  const furCast = useMemo(() => cast.filter((c) => c.engine === 'fur'), [cast]);
+  const nameOf = useCallback(
+    (mascot: string): string => {
+      const id = castIdOf(mascot);
+      if (id) return cast.find((c) => c.id === id)?.name ?? t('tl.castGone');
+      return MASCOTS.find((m) => m.id === mascot)?.name ?? mascot;
+    },
+    [cast, t]
+  );
+  const nameOfRef = useRef(nameOf);
+  nameOfRef.current = nameOf;
+  // Fur creatures are drawn from their stages, stepped by the timeline's clock (castActors.ts)
+  const rigRef = useRef<FurActorRig | null>(null);
+  if (!rigRef.current) rigRef.current = new FurActorRig();
+  const rig = rigRef.current;
+  // The element the backdrop is drawn from: the preview's video, or the export's own while it records
+  const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const backdropRef = useRef<HTMLVideoElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const drawBackdrop = useCallback((ctx: CanvasRenderingContext2D, w: number, h: number) => {
+    const v = backdropRef.current;
+    return v ? drawVideoCover(ctx, v, w, h) : false;
+  }, []);
+  const actorsAt = useCallback(
+    (time: number) => {
+      rig.time = time;
+      return { drawActor: rig.draw, drawBackdrop };
+    },
+    [rig, drawBackdrop]
+  );
+  useEffect(() => {
+    for (const c of furCast) rig.update(c);
+  }, [furCast, rig]);
+  // While an export draws, the preview stays still: two drivers would step the same stage
+  const recordingRef = useRef(false);
+  useEffect(() => {
+    if (!recordingRef.current) backdropRef.current = backdropVideo ? previewVideoRef.current : null;
+  }, [backdropVideo]);
   const [playing, setPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(95);
   const [selTrackIdx, setSelTrackIdx] = useState(0);
@@ -493,6 +581,11 @@ export default function TimelineStudio({
   const norm = useMemo(() => normalizeTimeline(scenario), [scenario]);
   const normRef = useRef(norm);
   normRef.current = norm;
+  const stageChars = useMemo(() => {
+    const used = new Set(castIdsIn(norm.tracks));
+    return furCast.filter((c) => used.has(c.id));
+  }, [furCast, norm.tracks]);
+  const castChoices = useMemo(() => furCast.map((c) => ({ id: castActorId(c), name: c.name, thumb: c.thumb })), [furCast]);
   const pxRef = useRef(pxPerSec);
   pxRef.current = pxPerSec;
   const voiceProfilesRef = useRef(voiceProfiles);
@@ -508,6 +601,13 @@ export default function TimelineStudio({
   const currentEval = useMemo(() => evaluateScene(norm, time), [norm, time]);
   const snippet = useMemo(() => serializeScenarioSnippet(norm), [norm]);
 
+  /** Stops every sound and the playhead before the montage changes under the screen. */
+  const stopEverything = () => {
+    stopVoiceSources();
+    fxPlayerRef.current?.stopAll();
+    musicPlayerRef.current?.stop();
+    setPlaying(false);
+  };
   const stopVoiceSources = useCallback(() => {
     for (const src of activeSourcesRef.current) {
       try {
@@ -661,17 +761,21 @@ export default function TimelineStudio({
         setTime(next);
       }
 
+      const pv = previewVideoRef.current;
+      if (pv?.getAttribute('src')) syncBackdropVideo(pv, timeRef.current, playing && !dragOpRef.current && !recordingRef.current);
+
       const rms = measureAudioRms();
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
       const ev =
-        canvas && ctx
+        canvas && ctx && !recordingRef.current
           ? (() => {
               ctx.clearRect(0, 0, canvas.width, canvas.height);
               return drawScenarioFrame(ctx, cur, timeRef.current, {
                 width: canvas.width,
                 height: canvas.height,
                 ...(rms !== null ? { speechRms: rms } : {}),
+                ...actorsAt(timeRef.current),
               });
             })()
           : evaluateScene(cur, timeRef.current, { ...(rms !== null ? { speechRms: rms } : {}) });
@@ -1775,7 +1879,7 @@ export default function TimelineStudio({
     off.height = formatMeta.exportH;
     const octx = off.getContext('2d');
     if (!octx) return;
-    drawScenarioFrame(octx, norm, timeRef.current, { width: formatMeta.exportW, height: formatMeta.exportH });
+    drawScenarioFrame(octx, norm, timeRef.current, { width: formatMeta.exportW, height: formatMeta.exportH, ...actorsAt(timeRef.current) });
     const slug = `scenario-plan-${currentEval.beatIndex + 1}-${selectedBeat.mascot}`;
 
     if (!inHost()) {
@@ -1793,6 +1897,10 @@ export default function TimelineStudio({
 
   const exportBeatSvg = async () => {
     const ev = evaluateScene(norm, timeRef.current);
+    if (castIdOf(ev.beat.mascot)) {
+      setStatus({ kind: 'err', text: t('export.svgCast') });
+      return;
+    }
     const svg = renderMascotSvg(ev.spec, ev.localT, { width: 800, height: 800 });
     const slug = `scenario-plan-${ev.beatIndex + 1}-${ev.beat.mascot}`;
     if (!inHost()) {
@@ -1855,6 +1963,27 @@ export default function TimelineStudio({
     if (!rctx) return;
 
     const total = norm.totalDuration;
+
+    // Everything the first frame shows is ready before any sound is scheduled: every creature
+    // on its stage, and the backdrop video in an element of the export's own
+    const castUsed = castIdsIn(norm.tracks).filter((id) => furCast.some((c) => c.id === id));
+    if (castUsed.length > 0 && !(await rig.whenReady(castUsed))) {
+      console.warn('[mascot-studio] a creature stage did not start; it will be missing from the export');
+    }
+    let exportVideo: HTMLVideoElement | null = null;
+    if (backdropVideo) {
+      const v = document.createElement('video');
+      v.playsInline = true;
+      v.preload = 'auto';
+      v.src = backdropVideo.url;
+      if (await whenVideoReady(v)) exportVideo = v;
+      else {
+        console.warn('[mascot-studio] backdrop video not ready; the export shows the decor instead');
+        v.removeAttribute('src');
+        v.load();
+      }
+    }
+
     const videoStream = recCanvas.captureStream(30);
     let exportAudioCtx: AudioContext | null = null;
     const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
@@ -1869,7 +1998,7 @@ export default function TimelineStudio({
     }
     const hasFxAudio = !fxMuted && norm.fxClips.some((f) => !f.muted && (f.volume ?? 0.85) > 0);
     const hasMusicAudio = !norm.music.muted && norm.music.trackId !== 'none' && norm.music.volume > 0.005;
-    if ((voicedClips.length > 0 || hasFxAudio || hasMusicAudio) && typeof AudioContext !== 'undefined') {
+    if ((voicedClips.length > 0 || hasFxAudio || hasMusicAudio || exportVideo) && typeof AudioContext !== 'undefined') {
       try {
         exportAudioCtx = new AudioContext();
         if (hasFxAudio) await preloadFxSamples(exportAudioCtx);
@@ -1883,6 +2012,8 @@ export default function TimelineStudio({
           }
         }
         const dest = exportAudioCtx.createMediaStreamDestination();
+        // The video's own sound goes through the mix: the recorder keeps a single audio track
+        if (exportVideo) exportAudioCtx.createMediaElementSource(exportVideo).connect(dest);
         const t0 = exportAudioCtx.currentTime;
         for (const item of voicedClips) {
           const src = exportAudioCtx.createBufferSource();
@@ -1908,6 +2039,7 @@ export default function TimelineStudio({
     };
 
     setRecording(true);
+    recordingRef.current = true;
     try {
       const start = performance.now();
       const stopped = new Promise<void>((resolve, reject) => {
@@ -1915,11 +2047,16 @@ export default function TimelineStudio({
         recorder.onerror = () => reject(new Error('MEDIA_RECORDER_FAILED'));
       });
       recorder.start();
+      if (exportVideo) {
+        backdropRef.current = exportVideo;
+        syncBackdropVideo(exportVideo, 0, true);
+      }
 
       const step = () => {
         const elapsed = (performance.now() - start) / 1000;
+        if (exportVideo) syncBackdropVideo(exportVideo, elapsed, elapsed < total);
         rctx.clearRect(0, 0, width, height);
-        drawScenarioFrame(rctx, norm, elapsed, { width, height, loop: false });
+        drawScenarioFrame(rctx, norm, elapsed, { width, height, loop: false, ...actorsAt(elapsed) });
         setRecProgress(`${Math.min(elapsed, total).toFixed(1)}s / ${total.toFixed(1)}s`);
         if (elapsed < total) {
           requestAnimationFrame(step);
@@ -1941,6 +2078,13 @@ export default function TimelineStudio({
           console.warn('[mascot-studio] export audio context close failed:', err);
         });
       }
+      if (exportVideo) {
+        exportVideo.pause();
+        exportVideo.removeAttribute('src');
+        exportVideo.load();
+      }
+      backdropRef.current = backdropVideo ? previewVideoRef.current : null;
+      recordingRef.current = false;
       setRecording(false);
       setRecProgress(null);
     }
@@ -1979,7 +2123,7 @@ export default function TimelineStudio({
   }, []);
 
   const stageLayout = useMemo(
-    () => computeStageLayout(norm, currentEval, formatMeta.previewW, formatMeta.previewH),
+    () => computeStageLayout(norm, currentEval, formatMeta.previewW, formatMeta.previewH, nameOf),
     [currentEval, formatMeta.previewH, formatMeta.previewW, norm]
   );
 
@@ -2032,7 +2176,7 @@ export default function TimelineStudio({
 
       const curNorm = normRef.current;
       const curEval = evaluateScene(curNorm, timeRef.current, { loop: false });
-      const layout = computeStageLayout(curNorm, curEval, canvas.width, canvas.height);
+      const layout = computeStageLayout(curNorm, curEval, canvas.width, canvas.height, nameOfRef.current);
 
       // Hit-test front stage objects -> actors (front-most cy first) -> behind-actor stage objects
       const frontStage = [...layout.stageItems].filter((s) => !s.clip.behindActors).reverse();
@@ -2200,8 +2344,8 @@ export default function TimelineStudio({
     },
     onDrop: (e: DragEvent<HTMLDivElement>) => handleLaneDrop(laneType, trackIdx, e),
   });
-  const activeMascotMeta = MASCOTS.find((m) => m.id === currentEval.beat.mascot);
-  const selectedCharMeta = MASCOTS.find((m) => m.id === selectedBeat.mascot);
+  const activeMascotName = nameOf(currentEval.beat.mascot);
+  const selectedCharName = nameOf(selectedBeat.mascot);
   const selectedCharProfile = getCharacterVoiceProfile(voiceProfiles, selectedBeat.mascot);
   const allPiperVoices = voiceCatalog?.piperVoices ?? [];
   const allClones = voiceCatalog?.clones ?? [];
@@ -2268,7 +2412,7 @@ export default function TimelineStudio({
         lang: forgeLang,
       });
       setForgedTake(take);
-      setForgeSaveLabel((prev) => prev.trim() || `${(selectedCharMeta?.name ?? selectedBeat.mascot).replace(/\s+/g, '-')}`);
+      setForgeSaveLabel((prev) => prev.trim() || `${(selectedCharName).replace(/\s+/g, '-')}`);
       await playBufferNow(take.buffer);
       setStatus({ kind: 'ok', text: t('tl.forgeReady', { s: take.duration.toFixed(1) }) });
     } catch (err) {
@@ -2280,7 +2424,7 @@ export default function TimelineStudio({
 
   const handleSaveForgedVoice = async () => {
     if (!forgedTake) return;
-    const rawName = forgeSaveLabel.trim() || selectedCharMeta?.name || selectedBeat.mascot;
+    const rawName = forgeSaveLabel.trim() || selectedCharName;
     setForgeBusy(true);
     try {
       const saved = await keepForgedVoice(forgedTake.id, rawName);
@@ -2295,7 +2439,7 @@ export default function TimelineStudio({
       if (fresh) setVoiceCatalog(fresh);
       setStatus({
         kind: 'ok',
-        text: t('tl.forgeSaved', { voice: saved.name, name: selectedCharMeta?.name ?? selectedBeat.mascot }),
+        text: t('tl.forgeSaved', { voice: saved.name, name: selectedCharName }),
       });
     } catch (err) {
       setStatus({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -2313,47 +2457,76 @@ export default function TimelineStudio({
         ensureMusicPlayer().unlock();
       }}
     >
+      {/* One hidden stage per creature the montage uses (WebGL contexts are few), in capture mode */}
+      {(stageChars.length > 0 || backdropVideo) && (
+        <div className="offstage" aria-hidden="true">
+          {stageChars.map((c) => (
+            <FurStage key={c.id} capture className="capture-stage" title={c.name} onPuppet={(p) => (p ? rig.attach(c, p) : rig.detach(c.id))} />
+          ))}
+          {backdropVideo && <video ref={previewVideoRef} className="capture-stage" src={backdropVideo.url} playsInline preload="auto" />}
+        </div>
+      )}
       <div className="ms-nle-top">
         <aside className="ms-panel glass ms-nle-sidebar">
-          <section>
-            <div className="ms-sec-head">
-              <h2>{t('tl.presets')}</h2>
-            </div>
-            <div className="ms-preset-list">
-              {SCENARIO_PRESETS.map((p) => {
-                const pn = normalizeTimeline(p);
-                return (
-                  <button
-                    key={p.id ?? p.title}
-                    type="button"
-                    className="ms-preset-btn"
-                    onClick={() => {
-                      stopVoiceSources();
-                      fxPlayerRef.current?.stopAll();
-                      musicPlayerRef.current?.stop();
-                      const cloned = clonePresetTimeline(p);
-                      setScenario(cloned);
-                      setSelTrackIdx(0);
-                      setSelectedIdx(0);
-                      setSelFxId(null);
-                      setSelStageId(null);
-                      setSelMusic(false);
-                      timeRef.current = 0;
-                      prevPlayTimeRef.current = 0;
-                      setTime(0);
-                      setPlaying(false);
-                      setStatus({ kind: 'ok', text: t('tl.presetLoaded', { name: p.title }) });
-                    }}
-                  >
-                    <span>{p.title}</span>
-                    <small>
-                      {pn.tracks.length}v · {pn.totalDuration.toFixed(1)}s
-                    </small>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+          {montages && (
+            <section>
+              <div className="ms-sec-head">
+                <h2>{t('tl.montages')}</h2>
+                <button type="button" className="icon-btn" title={t('tl.newMontage')} aria-label={t('tl.newMontage')} onClick={() => {
+                  stopEverything();
+                  onNewMontage?.();
+                }}>
+                  <IconPlus />
+                </button>
+              </div>
+              <div className="ms-preset-list">
+                {montages.map((m) => (
+                  <div key={m.id} className={`ms-montage-row${m.id === currentMontageId ? ' chosen' : ''}`}>
+                    <button
+                      type="button"
+                      className={`ms-preset-btn${m.id === currentMontageId ? ' chosen' : ''}`}
+                      aria-current={m.id === currentMontageId ? 'true' : undefined}
+                      onClick={() => {
+                        if (m.id === currentMontageId) return;
+                        stopEverything();
+                        onSwitchMontage?.(m.id);
+                      }}
+                    >
+                      <span>{m.title}</span>
+                      <small>
+                        {m.tracks}v · {m.duration.toFixed(1)}s
+                      </small>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={t('tl.deleteMontage', { name: m.title })}
+                      aria-label={t('tl.deleteMontage', { name: m.title })}
+                      disabled={synthBusy || recording}
+                      onClick={() => setDeleting(m)}
+                    >
+                      <IconTrash />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+          {deleting && onDeleteMontage && (
+            <ConfirmDialog
+              title={t('tl.deleteMontageQ', { name: deleting.title })}
+              confirmLabel={t('char.delete')}
+              cancelLabel={t('montage.cancel')}
+              onCancel={() => setDeleting(null)}
+              onConfirm={async () => {
+                const target = deleting;
+                stopEverything();
+                const voices = await onDeleteMontage(target.id);
+                setDeleting(null);
+                setStatus({ kind: 'ok', text: t('tl.montageDeleted', { name: target.title, voices }) });
+              }}
+            />
+          )}
 
           <section>
             <div className="ms-sec-head">
@@ -2384,7 +2557,7 @@ export default function TimelineStudio({
                     }}
                   >
                     <span>
-                      V{ti + 1} · {b.mascot}
+                      V{ti + 1} · {nameOf(b.mascot)}
                     </span>
                     <small>{b.duration.toFixed(1)}s</small>
                   </button>
@@ -2427,21 +2600,47 @@ export default function TimelineStudio({
                 <select
                   className="ms-tl-select"
                   aria-label={t('tl.backdrop')}
-                  value={norm.background}
+                  value={backdropVideo ? VIDEO_BACKDROP : norm.background}
                   onChange={(e) => {
                     const nextBg = e.target.value;
+                    if (nextBg === IMPORT_VIDEO) {
+                      videoInputRef.current?.click();
+                      return;
+                    }
+                    if (nextBg === VIDEO_BACKDROP) return;
+                    // A decor chosen replaces the video
+                    if (backdropVideo) void onBackdropVideo?.(null);
                     updateTimeline((draft) => {
                       draft.background = nextBg;
                     });
                   }}
                 >
+                  {backdropVideo && <option value={VIDEO_BACKDROP}>{`${t('montage.track.video')} · ${backdropVideo.name}`}</option>}
                   {BACKGROUNDS.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.label}
                     </option>
                   ))}
+                  {onBackdropVideo && <option value={IMPORT_VIDEO}>{`${t('montage.importVideo')}…`}</option>}
                 </select>
               </label>
+              {onBackdropVideo && (
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  accept="video/*"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    onBackdropVideo(file).catch((err) => {
+                      console.warn('[mascot-studio] video not readable:', file.name, err);
+                      setStatus({ kind: 'err', text: t('montage.videoBad', { name: file.name }) });
+                    });
+                  }}
+                />
+              )}
             </div>
 
             <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
@@ -2514,7 +2713,7 @@ export default function TimelineStudio({
               {t('tl.badge', {
                 i: currentEval.beatIndex + 1,
                 n: activeTrack.clips.length,
-                name: activeMascotMeta?.name ?? currentEval.beat.mascot,
+                name: activeMascotName,
                 time: currentEval.localT.toFixed(1),
                 dur: currentEval.beat.duration.toFixed(1),
               })}
@@ -2989,7 +3188,7 @@ export default function TimelineStudio({
                 {/* Persistent per-character voice profile assignment */}
                 <div className="ms-voice-card">
                   <div className="ms-sec-head" style={{ marginBottom: 2 }}>
-                    <h2>{t('tl.charProfile', { name: selectedCharMeta?.name ?? selectedBeat.mascot })}</h2>
+                    <h2>{t('tl.charProfile', { name: selectedCharName })}</h2>
                     {selectedCharProfile.clone && <span className="ms-mono">{selectedCharProfile.clone}</span>}
                   </div>
                   <div className="ms-voice-grid">
@@ -3004,7 +3203,7 @@ export default function TimelineStudio({
                             ...selectedCharProfile,
                             engine: e.target.value,
                           });
-                          setStatus({ kind: 'ok', text: t('tl.voiceProfileSaved', { name: selectedCharMeta?.name ?? selectedBeat.mascot }) });
+                          setStatus({ kind: 'ok', text: t('tl.voiceProfileSaved', { name: selectedCharName }) });
                         }}
                       >
                         {availableEngines.map((eng) => (
@@ -3027,7 +3226,7 @@ export default function TimelineStudio({
                               ...selectedCharProfile,
                               voice: e.target.value,
                             });
-                            setStatus({ kind: 'ok', text: t('tl.voiceProfileSaved', { name: selectedCharMeta?.name ?? selectedBeat.mascot }) });
+                            setStatus({ kind: 'ok', text: t('tl.voiceProfileSaved', { name: selectedCharName }) });
                           }}
                         >
                           <option value="">{t('tl.voiceAuto')}</option>
@@ -3050,7 +3249,7 @@ export default function TimelineStudio({
                               ...selectedCharProfile,
                               clone: e.target.value || undefined,
                             });
-                            setStatus({ kind: 'ok', text: t('tl.voiceProfileSaved', { name: selectedCharMeta?.name ?? selectedBeat.mascot }) });
+                            setStatus({ kind: 'ok', text: t('tl.voiceProfileSaved', { name: selectedCharName }) });
                           }}
                         >
                           <option value="">{t('tl.voiceAuto')}</option>
@@ -3119,7 +3318,7 @@ export default function TimelineStudio({
                           onChange={(e) => setForgeSaveLabel(e.target.value)}
                         />
                         <button type="button" className="primary" disabled={forgeBusy} onClick={() => void handleSaveForgedVoice()}>
-                          <span>{t('tl.forgeSaveAssign', { name: selectedCharMeta?.name ?? selectedBeat.mascot })}</span>
+                          <span>{t('tl.forgeSaveAssign', { name: selectedCharName })}</span>
                         </button>
                       </div>
                     )}
@@ -3245,6 +3444,16 @@ export default function TimelineStudio({
                   <h2>{t('sheet.cast', { n: MASCOTS.length })}</h2>
                 </div>
                 <div className="ms-chip-grid">
+                  {furCast.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`ms-chip${selectedBeat.mascot === castActorId(c) ? ' chosen' : ''}`}
+                      onClick={() => pickBeatMascot(castActorId(c))}
+                    >
+                      {c.name}
+                    </button>
+                  ))}
                   {MASCOTS.map((m) => (
                     <button
                       key={m.id}
@@ -3372,6 +3581,7 @@ export default function TimelineStudio({
       <TimelineAssetDrawer
         t={t}
         selectedBeat={selectedBeat}
+        castChoices={castChoices}
         selectedStagePropId={selectedStage?.prop ?? null}
         activeMusicId={norm.music.trackId}
         onSelectBeatMascot={(id) => pickBeatMascot(id)}
@@ -3662,7 +3872,7 @@ export default function TimelineStudio({
                     {tr.clips.map((b, ci) => {
                       const left = (b.start ?? 0) * pxPerSec;
                       const width = Math.max(24, b.duration * pxPerSec - 2);
-                      const meta = MASCOTS.find((m) => m.id === b.mascot);
+                      const clipName = nameOf(b.mascot);
                       const isSel = !selFxId && !selStageId && !selMusic && ti === safeTrackIdx && ci === safeClipIdx;
                       const hasVoice = Boolean(b.voiceEnvelope?.length || clipAudioRef.current.has(b.id));
                       return (
@@ -3740,7 +3950,7 @@ export default function TimelineStudio({
                           }}
                         >
                           <div className="ms-nle-clip-name">
-                            #{ci + 1} {meta?.name ?? b.mascot}
+                            #{ci + 1} {clipName}
                           </div>
                           <div className="ms-nle-clip-meta">
                             {hasVoice ? 'TTS · ' : ''}
@@ -3953,7 +4163,7 @@ export default function TimelineStudio({
                 )}
                 {voiceLaneClips.length > 0 ? (
                   voiceLaneClips.map(({ ti, ci, clip: b, dur }) => {
-                    const meta = MASCOTS.find((m) => m.id === b.mascot);
+                    const clipName = nameOf(b.mascot);
                     const trackColorClass = ti > 0 ? ` track-alt-${((ti - 1) % 3) + 1}` : '';
                     const isSel = !selFxId && !selStageId && !selMusic && ti === safeTrackIdx && ci === safeClipIdx;
                     const audioLoaded = clipAudioRef.current.has(b.id);
@@ -3966,7 +4176,7 @@ export default function TimelineStudio({
                         tabIndex={0}
                         title={
                           audioLoaded
-                            ? `${meta?.name ?? b.mascot} · ${b.caption} (${dur.toFixed(1)}s)`
+                            ? `${clipName} · ${b.caption} (${dur.toFixed(1)}s)`
                             : `${t('tl.voiceClickToGen')} · ${b.caption}`
                         }
                         className={`ms-nle-voice-clip${trackColorClass}${isSel ? ' selected' : ''}${audioLoaded ? '' : ' missing-audio'}`}
@@ -4005,7 +4215,7 @@ export default function TimelineStudio({
                           <IconMic />
                           <span>
                             {!audioLoaded ? '↻ ' : ''}
-                            {meta?.name ?? b.mascot} · {dur.toFixed(1)}s
+                            {clipName} · {dur.toFixed(1)}s
                           </span>
                         </div>
                         <div className="ms-nle-voice-wave" aria-hidden="true">

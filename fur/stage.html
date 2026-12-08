@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fur stage</title>
+<!--
+  One fur creature drawn with three.js, for MascotStudio. The cartridge opens it in an iframe
+  (src/engines/furPuppet.ts) and drives it by postMessage; it has no interface of its own.
+  ?capture: no animation loop, frames are stepped from outside (window.__frame) on a virtual clock.
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  #view { position: absolute; inset: 0; }
+  #view canvas { display: block; position: absolute; inset: 0; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./three/three.module.js", "three/addons/": "./three/addons/" } }
+</script>
+</head>
+<body>
+<div id="view"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// ---------- configuration (sent by the cartridge in a `cfg` order) ----------
+// w, h, d = size per axis; sq = round to square; tp = wider at the bottom; pt = pointed top
+const SHAPES = {
+  boule:    { p: [1.06, 0.95, 1.02, 0, 0, 0] },
+  oeuf:     { p: [0.9, 1.15, 0.95, 0, 0.15, 0.1] },
+  poire:    { p: [1.0, 1.05, 1.0, 0, 0.55, 0] },
+  haricot:  { p: [1.32, 0.84, 1.0, 0.1, 0, 0] },
+  mochi:    { p: [1.28, 0.7, 1.12, 0.25, 0.25, 0] },
+  carre:    { p: [1.05, 1.0, 1.0, 0.85, 0, 0] },
+  triangle: { p: [1.15, 1.05, 1.0, 0.3, 0.6, 0.75] },
+  goutte:   { p: [0.95, 1.15, 0.95, 0, 0.3, 0.6] },
+};
+const shapeParams = (k) => { const [w, h, d, sq, tp, pt] = SHAPES[k].p; return { shape: k, w, h, d, sq, tp, pt }; };
+const DEFAULT = { shape: 'boule', fur: '#8a5a3c', len: 0.3, shag: 0.6, eye: 1, gap: 0.36, eyeY: 0.1, iris: '#6b8f3a', slit: 0, ears: 'aucune', acc: 'aucun',
+  render: 'fourrure', costume: 'aucun', eyeStyle: 'realiste', mouth: 'humaine', lens: '#ff7a1a', frame: '#f2f2f2', mask: '#2a1a12', maskAmt: 0.45, maskSize: 1, night: 0 };
+// Capture: frames are stepped one by one from outside (video render), on a virtual clock
+const CAPTURE = new URLSearchParams(location.search).has('capture');
+let vclock = 0;
+const nowS = () => (CAPTURE ? vclock : performance.now() / 1000);
+let C = { ...DEFAULT, ...shapeParams('boule') };
+
+// ---------- renderer ----------
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+camera.position.set(0, 0.3, 7);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.15, 0);
+controls.enableDamping = true;
+// Inside MascotStudio the wheel scrolls the page around the stage, it does not zoom
+controls.enableZoom = false;
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.position.set(2.5, 4, 5);
+scene.add(sun);
+function fit() {
+  const w = view.clientWidth, h = view.clientHeight;
+  camera.aspect = w / h;
+  // Step back for long fur and big shapes so the whole creature stays in frame
+  const k = Math.max(1, (1 + C.len) * Math.max(C.w ?? 1, C.h ?? 1) / 1.35);
+  if (!Number.isFinite(camera.position.lengthSq()) || camera.position.lengthSq() < 1e-6) camera.position.set(0, 0.3, 7);
+  camera.position.setLength(Math.max(7, 7 / Math.min(camera.aspect, 1) * 0.85) * (Number.isFinite(k) ? k : 1) * (CAPTURE ? 0.95 : 1.45));
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+const ro = new ResizeObserver(fit);
+ro.observe(view);
+addEventListener('pagehide', () => { ro.disconnect(); renderer.setAnimationLoop(null); renderer.dispose(); });
+
+// ---------- fur shader ----------
+const S = {
+  uTime: { value: 0 }, uLen: { value: 0.3 }, uDensity: { value: 75 }, uLean: { value: 1.6 },
+  uGravity: { value: new THREE.Vector3(0, -0.6, 0) },
+  uLightDir: { value: new THREE.Vector3(0.4, 0.7, 0.6).normalize() },
+  uColor: { value: new THREE.Color() }, uTip: { value: new THREE.Color() }, uBrowCol: { value: new THREE.Color() },
+  uEyeL: { value: new THREE.Vector3() }, uEyeR: { value: new THREE.Vector3() }, uEyeRad: { value: 0.31 },
+  uMouth: { value: new THREE.Vector3() }, uMouthRad: { value: new THREE.Vector2(0.2, 0.08) },
+  uBrowLA: { value: new THREE.Vector3() }, uBrowLB: { value: new THREE.Vector3() },
+  uBrowRA: { value: new THREE.Vector3() }, uBrowRB: { value: new THREE.Vector3() },
+  uCheekL: { value: new THREE.Vector3() }, uCheekR: { value: new THREE.Vector3() }, uBlush: { value: 0 },
+  uMaskCol: { value: new THREE.Color() }, uMaskAmt: { value: 0.45 }, uMaskSize: { value: 1 }, uLightAmt: { value: 1 }, uBrowOn: { value: 1 }, uRender: { value: 0 }, uHolo: { value: new THREE.Color('#5ef2ff') },
+};
+const furVertex = /* glsl */`
+  uniform float uLayer; uniform float uLen; uniform float uTime; uniform vec3 uGravity;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vObj;
+  void main() {
+    vec3 n = normalize(normal);
+    vObj = position;
+    vec4 wp = modelMatrix * vec4(position + n * uLayer * uLen, 1.0);
+    float k = uLayer * uLayer;
+    wp.xyz += (uGravity + vec3(sin(uTime * 1.3 + wp.y * 4.0) * 0.06, 0.0, 0.0)) * k * uLen * 2.5;
+    vUv = uv; vN = normalize(normalMatrix * n);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }`;
+const furFragment = /* glsl */`
+  uniform float uLayer; uniform float uDensity; uniform float uLean; uniform float uFace; uniform vec2 uUvScale;
+  uniform float uRender; uniform vec3 uHolo; uniform float uTime;
+  uniform vec3 uColor; uniform vec3 uTip; uniform vec3 uBrowCol; uniform vec3 uLightDir;
+  uniform vec3 uEyeL; uniform vec3 uEyeR; uniform float uEyeRad;
+  uniform vec3 uMouth; uniform vec2 uMouthRad;
+  uniform vec3 uBrowLA; uniform vec3 uBrowLB; uniform vec3 uBrowRA; uniform vec3 uBrowRB;
+  uniform vec3 uCheekL; uniform vec3 uCheekR; uniform float uBlush;
+  uniform vec3 uMaskCol; uniform float uMaskAmt; uniform float uMaskSize; uniform float uLightAmt; uniform float uBrowOn;
+  varying vec2 vUv; varying vec3 vN; varying vec3 vObj;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float seg(vec3 p, vec3 a, vec3 b) { vec3 pa = p - a, ba = b - a;
+    float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * t); }
+  void main() {
+    float h = uLayer;
+    float allow = 1.0, brow = 0.0, cheek = 0.0, muzzle = 0.0, mask = 0.0;
+    if (uFace > 0.5) {
+      // Fur thins into the eye sockets and around the mouth
+      allow = smoothstep(uEyeRad, uEyeRad * 1.5, distance(vObj, uEyeL)) * smoothstep(uEyeRad, uEyeRad * 1.5, distance(vObj, uEyeR));
+      vec2 md = (vObj.xy - uMouth.xy) / uMouthRad;
+      allow *= vObj.z < 0.0 ? 1.0 : smoothstep(1.0, 1.35, length(md));
+      // No brows under the ski goggles: their hairs would grow through the lens
+      brow = (1.0 - smoothstep(0.035, 0.075, min(seg(vObj, uBrowLA, uBrowLB), seg(vObj, uBrowRA, uBrowRB)))) * uBrowOn;
+      cheek = (1.0 - smoothstep(0.0, 0.2, min(distance(vObj, uCheekL), distance(vObj, uCheekR)))) * uBlush;
+      muzzle = (1.0 - smoothstep(0.25, 0.5, distance(vObj, uMouth + vec3(0.0, 0.08, 0.0)))) * step(0.0, vObj.z);
+      mask = 1.0 - smoothstep(uEyeRad * 1.2 * uMaskSize, uEyeRad * 2.2 * uMaskSize, min(distance(vObj, uEyeL), distance(vObj, uEyeR)));
+    }
+    vec2 uvD = vUv * uDensity * uUvScale;
+    vec2 cell = floor(uvD);
+    float rnd = hash(cell);
+    vec2 jitter = vec2(hash(cell + 7.1), hash(cell + 3.7)) - 0.5;
+    vec2 lean = (vec2(hash(cell + 1.3), hash(cell + 9.2)) - 0.5) * uLean;
+    vec2 f = fract(uvD) - 0.5 - jitter * 0.45 - lean * h;
+    if (h > 0.0) {
+      float strandH = mix(0.4, 1.0, rnd) * max(allow, brow * 0.7);
+      if (h > strandH) discard;
+      if (length(f) > pow(1.0 - h / strandH, 0.6) * 0.62) discard;
+    }
+    vec3 n = normalize(vN);
+    float diff = max(dot(n, uLightDir) * 0.55 + 0.45, 0.0);
+    float ao = mix(0.42, 1.0, pow(h, 0.7));
+    float rim = pow(1.0 - max(n.z, 0.0), 3.0) * h;
+    vec3 base = mix(uColor, uTip, h * 0.6);
+    base = mix(base, uTip * 1.05, muzzle * 0.8);
+    base = mix(base, uMaskCol, mask * uMaskAmt);
+    base = mix(base, vec3(1.0, 0.42, 0.5), cheek * 0.65);
+    base = mix(base, uBrowCol, brow);
+    vec3 col = (base * diff * ao + uTip * rim * 0.4) * uLightAmt;
+    float l = dot(n, uLightDir) * 0.5 + 0.5;
+    if (uRender > 0.5 && uRender < 1.5) {
+      // Cartoon: three flat bands of light
+      col = base * (l > 0.75 ? 1.0 : (l > 0.42 ? 0.72 : 0.45)) * uLightAmt;
+    } else if (uRender > 1.5 && uRender < 2.5) {
+      // Clay: soft light, a faint grain and a wet highlight
+      float grain = hash(floor(vUv * vec2(700.0, 350.0))) * 0.12 + sin(length(vObj.xy - vec2(0.3, 0.2)) * 90.0) * 0.035;
+      float spec = pow(max(dot(n, normalize(uLightDir + vec3(0.0, 0.0, 1.0))), 0.0), 18.0) * 0.2;
+      col = (base * (0.35 + 0.75 * l) * (1.0 - grain) + spec) * uLightAmt;
+    } else if (uRender > 2.5 && uRender < 3.5) {
+      // Hologram: rim light, rolling scanlines
+      float fres = pow(1.0 - max(n.z, 0.0), 2.0);
+      float scan = 0.55 + 0.45 * sin(gl_FragCoord.y * 1.3 + uTime * 8.0);
+      col = uHolo * (0.12 + fres * 1.7 + h * 0.6) * scan;
+    } else if (uRender > 3.5) {
+      // Pencil sketch: paper, cross-hatching where the light falls off
+      vec2 fc = gl_FragCoord.xy;
+      float ink = 0.0;
+      if (l < 0.62) ink = max(ink, 1.0 - step(0.45, fract((fc.x + fc.y) / 7.0)));
+      if (l < 0.4) ink = max(ink, 1.0 - step(0.45, fract((fc.x - fc.y) / 7.0)));
+      col = mix(vec3(0.96, 0.94, 0.89), vec3(0.18, 0.17, 0.2), ink * 0.8) * mix(vec3(1.0), base * 1.4, 0.15);
+    }
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+const outlineMat = new THREE.MeshBasicMaterial({ color: '#141218', side: THREE.BackSide });
+function furShells(holder, geometry, count, face, uvScale = [2, 1]) {
+  for (const m of [...holder.children]) { holder.remove(m); if (m.material !== outlineMat) m.material.dispose(); }
+  // Only the fur-like renders need shells; the others draw the skin alone
+  if (!['fourrure', 'holo', 'pixel'].includes(C.render)) count = 1;
+  if (C.render === 'cartoon' || C.render === 'croquis') {
+    const o = new THREE.Mesh(geometry, outlineMat); o.scale.setScalar(1.045); holder.add(o);
+  }
+  for (let i = 0; i < count; i++) {
+    const m = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      vertexShader: furVertex, fragmentShader: furFragment,
+      uniforms: { ...S, uLayer: { value: count === 1 ? 0 : i / (count - 1) }, uFace: { value: face ? 1 : 0 }, uUvScale: { value: new THREE.Vector2(...uvScale) } },
+    }));
+    m.renderOrder = i;
+    holder.add(m);
+  }
+}
+
+// ---------- body (shape = per-axis scale + a pear taper baked into the geometry) ----------
+const root = new THREE.Group(); scene.add(root);
+const body = new THREE.Group(); root.add(body);
+const bodyFur = new THREE.Group(); body.add(bodyFur);
+// A point of the unit sphere pushed onto the shape: superquadric (round to square), then taper and point
+function deform(v) {
+  const L = v.length() || 1, n = v.clone().divideScalar(L);
+  const p = 2 + C.sq * 8;
+  const r = Math.pow(Math.abs(n.x) ** p + Math.abs(n.y) ** p + Math.abs(n.z) ** p, -1 / p);
+  const y = n.y * r;
+  const k = (1 + C.tp * -y * 0.3) * (1 - C.pt * THREE.MathUtils.smoothstep(y, -0.2, 1.0) * 0.85);
+  return new THREE.Vector3(n.x * r * k, y, n.z * r * k).multiplyScalar(L);
+}
+// The body geometry is reshaped in place, so dragging a handle never rebuilds the fur
+const baseSphere = new THREE.SphereGeometry(1, 128, 96);
+const bodyGeo = baseSphere.clone();
+let shellsFor = null;
+function buildBody() {
+  const src = baseSphere.attributes.position, p = bodyGeo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(src, i); const d = deform(v); p.setXYZ(i, d.x, d.y, d.z); }
+  p.needsUpdate = true; bodyGeo.computeVertexNormals(); bodyGeo.computeBoundingSphere();
+  // Long fur needs more layers or the slices show between them
+  const shellKey = C.render + (C.len > 0.45 ? ":long" : "");
+  if (shellsFor !== shellKey) { furShells(bodyFur, bodyGeo, C.len > 0.45 ? 64 : 40, true); shellsFor = shellKey; }
+}
+
+// Soft contact shadow
+{
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(0,0,0,0.6)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  sh.rotation.x = -Math.PI / 2; sh.position.y = -1.15; scene.add(sh);
+}
+
+// ---------- eyes ----------
+const eyeVertex = /* glsl */`
+  varying vec3 vN; varying vec3 vO;
+  void main() { vO = position; vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const eyeFragment = /* glsl */`
+  uniform float uPupil; uniform float uSlit; uniform vec3 uIris; uniform vec3 uLightDir; uniform float uStyle; uniform float uLightAmt;
+  varying vec3 vN; varying vec3 vO;
+  float h2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }
+  float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+  void main() {
+    vec3 o = normalize(vO);
+    float d = acos(clamp(o.z, -1.0, 1.0));
+    float a = atan(o.y, o.x);
+    const float IR = 0.46;
+    float pr = IR * uPupil;
+    // Cat pupil: the round pupil squeezed sideways into a slit
+    float pd = length(vec2(o.x / mix(1.0, 0.22, uSlit), o.y / mix(1.0, 1.6, uSlit)));
+    pd = asin(clamp(pd, 0.0, 1.0));
+    vec3 sclera = mix(vec3(0.96, 0.94, 0.91), vec3(0.88, 0.72, 0.70), smoothstep(0.7, 1.6, d));
+    sclera = mix(sclera, vec3(0.75, 0.3, 0.3), smoothstep(0.75, 1.0, vn(vec2(a * 9.0, d * 6.0))) * smoothstep(0.8, 1.5, d) * 0.35);
+    float fib = vn(vec2(a * 22.0, d * 14.0)) * 0.6 + vn(vec2(a * 60.0, d * 3.0)) * 0.4;
+    vec3 iris = mix(uIris * 0.35, uIris * 1.25, fib);
+    iris = mix(iris, uIris * 1.6 + 0.1, (1.0 - smoothstep(0.0, 0.05, abs(d - pr * 1.45))) * 0.5 * (1.0 - uSlit));
+    iris *= mix(1.0, 0.25, smoothstep(IR * 0.78, IR, d));
+    vec3 col = mix(iris, sclera, smoothstep(IR - 0.01, IR + 0.02, d));
+    col = mix(vec3(0.01), col, smoothstep(pr - 0.015, pr + 0.015, pd));
+    float diff = max(dot(normalize(vN), uLightDir) * 0.5 + 0.5, 0.0);
+    vec3 lit = col * diff * mix(1.0, 0.45, smoothstep(0.0, 0.8, o.y)) * uLightAmt;
+    if (uStyle > 0.5 && uStyle < 1.5) {
+      // Glowing: emissive iris on a dark eyeball, not touched by the light
+      vec3 g = mix(vec3(0.02), uIris * 2.6, 1.0 - smoothstep(IR - 0.02, IR + 0.06, d));
+      g = mix(g * 0.12, g, smoothstep(pr - 0.015, pr + 0.015, pd));
+      lit = g + uIris * 0.5 * (1.0 - smoothstep(0.0, IR * 1.2, d));
+    } else if (uStyle > 1.5) {
+      // Cartoon: white ball, one big black pupil
+      float pc = IR * mix(0.8, 1.4, uPupil);
+      lit = mix(vec3(0.02), vec3(0.97) * diff * uLightAmt, smoothstep(pc - 0.01, pc + 0.01, pd));
+    }
+    gl_FragColor = vec4(lit, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+const EYE_R = 0.26;
+const lidMat = new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide });
+const eyeU = { uPupil: { value: 0.5 }, uSlit: { value: 0 }, uIris: { value: new THREE.Color() }, uLightDir: S.uLightDir, uStyle: { value: 0 }, uLightAmt: S.uLightAmt };
+const eyeMat = new THREE.ShaderMaterial({ vertexShader: eyeVertex, fragmentShader: eyeFragment, uniforms: eyeU });
+const corneaMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.03, envMapIntensity: 5, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+// Halo of the glowing eyes: additive radial sprite
+const haloMat = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(0.35, 'rgba(255,255,255,0.35)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+})();
+
+// ---------- ski goggles: rounded mirror lens, LED robot eyes behind it, frame and strap ----------
+const visor = new THREE.Group(); body.add(visor);
+const VW = 1.45, VH = 0.62;
+const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+function goggleShape(ctx, W, H, inset) {
+  // Rounded goggle outline with a notch for the nose
+  const r = H * 0.42, x0 = inset, y0 = inset, x1 = W - inset, y1 = H - inset, nx = W / 2, nw = W * 0.09, nh = H * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(x0 + r, y0); ctx.lineTo(x1 - r, y0); ctx.quadraticCurveTo(x1, y0, x1, y0 + r);
+  ctx.lineTo(x1, y1 - r); ctx.quadraticCurveTo(x1, y1, x1 - r, y1);
+  ctx.lineTo(nx + nw, y1); ctx.quadraticCurveTo(nx, y1 - nh * 2, nx - nw, y1);
+  ctx.lineTo(x0 + r, y1); ctx.quadraticCurveTo(x0, y1, x0, y1 - r);
+  ctx.lineTo(x0, y0 + r); ctx.quadraticCurveTo(x0, y0, x0 + r, y0); ctx.closePath();
+}
+const alphaC = mkCanvas(512, 256);
+{ const g = alphaC.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 512, 256); g.fillStyle = '#fff'; goggleShape(g, 512, 256, 6); g.fill(); }
+const alphaTex = new THREE.CanvasTexture(alphaC);
+const tintC = mkCanvas(4, 256);
+const tintTex = new THREE.CanvasTexture(tintC); tintTex.colorSpace = THREE.SRGBColorSpace;
+const vCanvas = mkCanvas(512, 256); const vctx = vCanvas.getContext('2d');
+const vTex = new THREE.CanvasTexture(vCanvas); vTex.colorSpace = THREE.SRGBColorSpace;
+const pix = mkCanvas(128, 64); const pctx = pix.getContext('2d');
+const lens = new THREE.Mesh(undefined, new THREE.MeshPhysicalMaterial({
+  map: tintTex, alphaMap: alphaTex, alphaTest: 0.5, metalness: 0.5, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03,
+  iridescence: 0.8, emissive: '#ffffff', emissiveMap: vTex, emissiveIntensity: 5 }));
+const frame = new THREE.Mesh(undefined, new THREE.MeshStandardMaterial({ alphaMap: alphaTex, alphaTest: 0.5, roughness: 0.45, side: THREE.DoubleSide }));
+const strap = new THREE.Mesh(undefined, new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }));
+visor.add(frame, lens, strap);
+function patch(w, h, radius, thetaC) {
+  const g = new THREE.SphereGeometry(1, 64, 32, Math.PI / 2 - w / 2, w, thetaC - h / 2, h);
+  const p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const d = deform(v).multiplyScalar(radius); p.setXYZ(i, d.x, d.y, d.z); }
+  g.computeVertexNormals(); return g;
+}
+function buildVisor() {
+  const thetaC = Math.PI / 2 - C.eyeY, R = 1.02 + C.len * 0.3;
+  lens.geometry.dispose?.(); lens.geometry = patch(VW, VH, R + 0.012, thetaC);
+  frame.geometry.dispose?.(); frame.geometry = patch(VW + 0.16, VH + 0.14, R, thetaC);
+  // Strap: an open band round the head at the goggles' height, half buried in the fur
+  // Gap at the front so the strap never crosses the lens
+  const sg = new THREE.CylinderGeometry(1, 1, 0.2, 96, 1, true, 0.8, Math.PI * 2 - 1.6);
+  const p = sg.attributes.position, v = new THREE.Vector3(), yc = Math.cos(thetaC);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const y = yc + v.y, k = Math.sqrt(Math.max(0.05, 1 - y * y));
+    const d = deform(new THREE.Vector3(v.x * k, y, v.z * k)).multiplyScalar(1 + C.len * 0.75);
+    p.setXYZ(i, d.x, d.y, d.z);
+  }
+  sg.computeVertexNormals();
+  strap.geometry.dispose?.(); strap.geometry = sg;
+  // Mirror tint, darker at the top, a violet shift at the bottom
+  const g = tintC.getContext('2d'), lc = new THREE.Color(C.lens);
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#' + lc.clone().multiplyScalar(0.45).getHexString());
+  grd.addColorStop(0.5, '#' + lc.clone().multiplyScalar(0.6).getHexString());
+  grd.addColorStop(1, '#' + lc.clone().lerp(new THREE.Color('#7a3cff'), 0.5).multiplyScalar(0.6).getHexString());
+  g.fillStyle = grd; g.fillRect(0, 0, 4, 256); tintTex.needsUpdate = true;
+  frame.material.color.set(C.frame);
+  strap.material.color.set(C.frame).multiplyScalar(0.55);
+}
+function drawVisor(c, up, gx, gy) {
+  // Eyes drawn small, then blown up without smoothing: each pixel becomes one LED
+  const w = 128, h = 64;
+  pctx.clearRect(0, 0, w, h);
+  pctx.fillStyle = pctx.strokeStyle = '#fff'; pctx.lineCap = 'round';
+  const open = THREE.MathUtils.clamp(1 - up, 0.07, 1.15);
+  const happy = THREE.MathUtils.clamp((c.low - 0.25) * 3, 0, 1);
+  for (const s of [-1, 1]) {
+    const cx = w * (0.5 + s * C.gap / VW * 1.05) + gx * 10, cy = h / 2 - gy * 10;
+    const ew = 12 * C.eye, eh = 15 * C.eye * open;
+    pctx.save();
+    const innerY = cy - eh + c.tilt * eh * 1.3, outerY = cy - eh - c.tilt * eh * 0.3;
+    pctx.beginPath(); pctx.moveTo(cx - s * ew * 1.4, innerY); pctx.lineTo(cx + s * ew * 1.4, outerY);
+    pctx.lineTo(cx + s * ew * 1.4, h); pctx.lineTo(cx - s * ew * 1.4, h); pctx.closePath(); pctx.clip();
+    if (happy > 0.5 && c.open > 0.1) {
+      pctx.lineWidth = 4; pctx.beginPath(); pctx.arc(cx, cy + eh * 0.35, ew * 0.85, Math.PI * 1.15, Math.PI * 1.85); pctx.stroke();
+    } else {
+      pctx.beginPath(); pctx.ellipse(cx, cy, ew * (0.7 + c.pupil * 0.4), Math.max(eh, 1.5), 0, 0, Math.PI * 2); pctx.fill();
+    }
+    pctx.restore();
+  }
+  vctx.globalCompositeOperation = 'source-over';
+  vctx.fillStyle = '#000'; vctx.fillRect(0, 0, 512, 256);
+  vctx.imageSmoothingEnabled = false;
+  vctx.filter = 'blur(9px)'; vctx.globalAlpha = 1; vctx.drawImage(pix, 0, 0, 512, 256);
+  vctx.filter = 'none'; vctx.globalAlpha = 1; vctx.drawImage(pix, 0, 0, 512, 256);
+  vctx.fillStyle = 'rgba(0,0,0,0.6)';
+  for (let x = 0; x < 512; x += 4) vctx.fillRect(x, 0, 1, 256);
+  for (let y = 0; y < 256; y += 4) vctx.fillRect(0, y, 512, 1);
+  vctx.globalCompositeOperation = 'multiply'; vctx.fillStyle = '#' + new THREE.Color(C.iris).lerp(new THREE.Color('#ffffff'), 0.25).getHexString(); vctx.fillRect(0, 0, 512, 256);
+  vctx.globalCompositeOperation = 'source-over';
+  vTex.needsUpdate = true;
+}
+
+const eyes = [];
+for (const s of [-1, 1]) {
+  const socket = new THREE.Group(); body.add(socket);
+  const ball = new THREE.Group(); socket.add(ball);
+  ball.add(new THREE.Mesh(new THREE.SphereGeometry(EYE_R, 64, 48), eyeMat));
+  ball.add(new THREE.Mesh(new THREE.SphereGeometry(EYE_R * 1.02, 48, 32), corneaMat));
+  const mkLid = (thetaStart) => {
+    const pivot = new THREE.Group();
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(EYE_R * 1.07, 48, 24, 0, Math.PI * 2, thetaStart, Math.PI / 2), lidMat);
+    pivot.add(lid); socket.add(pivot); return { pivot, lid };
+  };
+  const halo = new THREE.Sprite(haloMat);
+  halo.position.z = EYE_R * 1.05; halo.scale.setScalar(EYE_R * 3.2);
+  ball.add(halo);
+  eyes.push({ s, socket, ball, halo, up: mkLid(0), low: mkLid(Math.PI / 2) });
+}
+
+// ---------- mouth (canvas on a skin patch) ----------
+const mCanvas = document.createElement('canvas'); mCanvas.width = 512; mCanvas.height = 256;
+const mctx = mCanvas.getContext('2d');
+const mTex = new THREE.CanvasTexture(mCanvas); mTex.colorSpace = THREE.SRGBColorSpace;
+const M_TILT = 0.42, M_PHI = 0.9, M_TH = 0.45;
+const mouthPatch = new THREE.Mesh(undefined, new THREE.MeshStandardMaterial({ map: mTex, emissiveMap: mTex, emissive: '#000000', emissiveIntensity: 3, transparent: true, roughness: 0.5, depthWrite: false }));
+body.add(mouthPatch);
+let mouthBase = new THREE.Vector3();
+function buildMouthPatch() {
+  const g = new THREE.SphereGeometry(1, 48, 24, Math.PI / 2 - M_PHI / 2, M_PHI, Math.PI / 2 + M_TILT - M_TH / 2, M_TH);
+  const p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const d = deform(v).multiplyScalar(1.004); p.setXYZ(i, d.x, d.y, d.z); }
+  mouthPatch.geometry.dispose?.(); mouthPatch.geometry = g;
+  mouthBase = deform(new THREE.Vector3(0, -Math.sin(M_TILT), Math.cos(M_TILT)));
+}
+const mPix = document.createElement('canvas'); mPix.width = 128; mPix.height = 64;
+const mpctx = mPix.getContext('2d');
+function lipPath(cx, cy, w, sm, open) {
+  const cornerY = cy - sm * 50, topY = cy - sm * 6 - open * 22, botY = cy + sm * 44 + open * 115;
+  mctx.beginPath();
+  mctx.moveTo(cx - w / 2, cornerY);
+  mctx.quadraticCurveTo(cx, topY * 2 - (cornerY + topY) / 2, cx + w / 2, cornerY);
+  mctx.quadraticCurveTo(cx, botY * 2 - (cornerY + botY) / 2, cx - w / 2, cornerY);
+  mctx.closePath();
+  // y of the upper and lower lip at x (the curves are parabolas through the corners)
+  const at = (x, mid) => cornerY + (mid - cornerY) * (1 - ((x - cx) / (w / 2)) ** 2);
+  return { cornerY, topY, botY, upper: (x) => at(x, topY), lower: (x) => at(x, botY) };
+}
+function drawMouth(p) {
+  const W = 512, H = 256, cx = W / 2, cy = H / 2, ink = '#2b1610', style = C.mouth;
+  const sm = p.smile, w = 300 * p.width;
+  let open = p.open;
+  mctx.clearRect(0, 0, W, H);
+  mctx.lineJoin = mctx.lineCap = 'round';
+  if (style === 'monstre') open = Math.max(open, 0.3);
+
+  if (style === 'humaine' || style === 'croc' || style === 'monstre') {
+    const k = lipPath(cx, cy, w, sm, open);
+    if (open > 0.05) {
+      mctx.save(); mctx.clip();
+      mctx.fillStyle = '#2a0b10'; mctx.fillRect(0, 0, W, H);
+      if (style === 'humaine') {
+        mctx.fillStyle = '#f2ece4'; mctx.fillRect(cx - w * 0.32, k.topY - 30, w * 0.64, 22 + open * 14);
+      }
+      if (style === 'monstre') {
+        // Zigzag teeth hanging from the upper lip and rising from the lower one
+        mctx.fillStyle = '#f4efe2';
+        const n = 7, step = w / n;
+        for (let i = 0; i < n; i++) {
+          const x0 = cx - w / 2 + i * step, xm = x0 + step / 2, x1 = x0 + step;
+          mctx.beginPath(); mctx.moveTo(x0, k.upper(x0) - 4); mctx.lineTo(x1, k.upper(x1) - 4); mctx.lineTo(xm, k.upper(xm) + 30); mctx.fill();
+          if (i > 0 && i < n - 1) { mctx.beginPath(); mctx.moveTo(x0, k.lower(x0) + 4); mctx.lineTo(x1, k.lower(x1) + 4); mctx.lineTo(xm, k.lower(xm) - 24); mctx.fill(); }
+        }
+      }
+      mctx.fillStyle = '#d9576b'; mctx.beginPath(); mctx.ellipse(cx, k.botY - 8, w * 0.3, 18 + open * 26, 0, 0, Math.PI * 2); mctx.fill();
+      mctx.restore();
+    }
+    mctx.strokeStyle = ink; mctx.lineWidth = 12; lipPath(cx, cy, w, sm, open); mctx.stroke();
+    if (style === 'croc') {
+      const fx = cx + w * 0.2, fy = k.upper(fx);
+      mctx.fillStyle = '#f7f3ea'; mctx.strokeStyle = ink; mctx.lineWidth = 5;
+      mctx.beginPath(); mctx.moveTo(fx - 16, fy); mctx.lineTo(fx + 16, fy); mctx.lineTo(fx + 2, fy + 40); mctx.closePath(); mctx.fill(); mctx.stroke();
+    }
+  }
+
+  if (style === 'chat') {
+    const aw = w * 0.2, d = 24 + sm * 22;
+    if (open > 0.15) {
+      mctx.fillStyle = '#2a0b10'; mctx.beginPath(); mctx.ellipse(cx, cy + 30, aw * 0.7 + 10, 14 + open * 55, 0, 0, Math.PI * 2); mctx.fill();
+      mctx.fillStyle = '#d9576b'; mctx.beginPath(); mctx.ellipse(cx, cy + 30 + open * 30, aw * 0.45, 8 + open * 14, 0, 0, Math.PI * 2); mctx.fill();
+    }
+    mctx.strokeStyle = ink; mctx.lineWidth = 11; mctx.beginPath();
+    mctx.moveTo(cx - aw * 2, cy - d * 0.4);
+    mctx.quadraticCurveTo(cx - aw, cy + d, cx, cy - d * 0.15);
+    mctx.quadraticCurveTo(cx + aw, cy + d, cx + aw * 2, cy - d * 0.4);
+    mctx.stroke();
+  }
+
+  if (style === 'zip') {
+    const half = w * 0.5, gap = 60 * open;
+    const edge = (x, side) => cy + side * gap - sm * 34 * (1 - ((x - cx) / half) ** 2) * -1;
+    if (open > 0.05) {
+      mctx.fillStyle = '#2a0b10'; mctx.beginPath();
+      mctx.moveTo(cx - half, edge(cx - half, 0));
+      for (let x = cx - half; x <= cx + half; x += 8) mctx.lineTo(x, edge(x, -1));
+      for (let x = cx + half; x >= cx - half; x -= 8) mctx.lineTo(x, edge(x, 1));
+      mctx.fill();
+    }
+    mctx.fillStyle = '#c9c9d1';
+    for (const side of [-1, 1]) {
+      for (let x = cx - half, i = 0; x <= cx + half; x += 14, i++) {
+        mctx.fillRect(x - 4, edge(x, side) - (side < 0 ? 12 : 0) + (i % 2) * side * 3, 9, 12);
+      }
+    }
+    const tx = cx + half + 16, ty = edge(cx + half, 0);
+    mctx.strokeStyle = ink; mctx.lineWidth = 4;
+    mctx.beginPath(); mctx.roundRect(tx - 10, ty - 7, 34, 14, 7); mctx.fill(); mctx.stroke();
+  }
+
+  if (style === 'led') {
+    // A small black screen; the mouth is drawn at 128x64 then blown up into LED cells
+    const pw = 300, ph = 120, px = cx - pw / 2, py = cy - ph / 2;
+    mctx.fillStyle = '#050507'; mctx.beginPath(); mctx.roundRect(px, py, pw, ph, 30); mctx.fill();
+    mpctx.clearRect(0, 0, 128, 64);
+    mpctx.strokeStyle = mpctx.fillStyle = '#' + new THREE.Color(C.iris).lerp(new THREE.Color('#ffffff'), 0.3).getHexString();
+    mpctx.lineWidth = 3; mpctx.lineCap = 'round';
+    const lw = 26 * p.width, t = S.uTime.value;
+    if (open > 0.12) {
+      for (let i = -3; i <= 3; i++) {
+        const bh = (4 + open * 18) * (0.45 + 0.55 * Math.abs(Math.sin(t * 11 + i * 1.7)));
+        mpctx.fillRect(64 + i * 5 - 2, 32 - bh / 2, 4, bh);
+      }
+    } else {
+      mpctx.beginPath(); mpctx.moveTo(64 - lw, 32 - sm * 8); mpctx.quadraticCurveTo(64, 32 + sm * 12, 64 + lw, 32 - sm * 8); mpctx.stroke();
+    }
+    mctx.save(); mctx.beginPath(); mctx.roundRect(px, py, pw, ph, 30); mctx.clip();
+    mctx.imageSmoothingEnabled = false;
+    mctx.filter = 'blur(8px)'; mctx.drawImage(mPix, 0, 0, W, H); mctx.filter = 'none';
+    mctx.drawImage(mPix, 0, 0, W, H);
+    mctx.fillStyle = 'rgba(0,0,0,0.6)';
+    for (let x = 0; x < W; x += 4) mctx.fillRect(x, py, 1, ph);
+    for (let y = 0; y < H; y += 4) mctx.fillRect(px, y, pw, 1);
+    mctx.restore();
+  }
+
+  mTex.needsUpdate = true;
+  mouthPatch.material.emissive.set(style === 'led' ? '#ffffff' : '#000000');
+  const none = style === 'aucune';
+  S.uMouthRad.value.set(none ? 0.001 : w / W * M_PHI * 0.55 + 0.05, none ? 0.001 : 0.13 + open * 0.16 + Math.abs(sm) * 0.04);
+  S.uMouth.value.copy(mouthBase).add(new THREE.Vector3(0, -open * 0.05, 0));
+}
+
+// ---------- ears ----------
+const earsGroup = new THREE.Group(); body.add(earsGroup);
+function buildEars() {
+  for (const e of [...earsGroup.children]) { e.traverse((o) => { if (o.material) o.material.dispose(); }); earsGroup.remove(e); }
+  if (C.ears === 'aucune') return;
+  let geo, uv = [1, 1];
+  if (C.ears === 'rondes') { geo = new THREE.SphereGeometry(0.3, 48, 32); geo.scale(1, 1, 0.55); }
+  if (C.ears === 'pointues') { geo = new THREE.ConeGeometry(0.28, 0.6, 48, 12); geo.translate(0, 0.3, 0); uv = [1.2, 0.5]; }
+  if (C.ears === 'lapin') { geo = new THREE.CapsuleGeometry(0.13, 0.75, 8, 32); geo.translate(0, 0.5, 0); uv = [0.6, 1.2]; }
+  for (const s of [-1, 1]) {
+    const holder = new THREE.Group();
+    holder.position.copy(deform(new THREE.Vector3(s * 0.55, 0.78, 0.05).normalize())).multiplyScalar(0.92);
+    holder.rotation.z = -s * (C.ears === 'lapin' ? 0.25 : 0.55);
+    earsGroup.add(holder);
+    furShells(holder, geo, 18, false, uv);
+  }
+}
+
+// ---------- accessories ----------
+const accGroup = new THREE.Group(); body.add(accGroup);
+function buildAcc() {
+  for (const e of [...accGroup.children]) { e.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); accGroup.remove(e); }
+  const top = 1 + C.len * 0.55;
+  const hat = new THREE.Group();
+  hat.position.y = top;
+  accGroup.add(hat);
+  const add = (geo, color, pos, rot = [0, 0, 0], emissive) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.4, emissive: emissive ?? 0x000000 }));
+    m.position.set(pos[0], pos[1] - top, pos[2]); m.rotation.set(...rot); hat.add(m); return m;
+  };
+  if (C.acc === 'noeud') {
+    add(new THREE.ConeGeometry(0.16, 0.3, 24), '#ff6b9a', [-0.15, top, 0.1], [0, 0, Math.PI / 2]);
+    add(new THREE.ConeGeometry(0.16, 0.3, 24), '#ff6b9a', [0.15, top, 0.1], [0, 0, -Math.PI / 2]);
+    add(new THREE.SphereGeometry(0.08, 24, 16), '#e84f83', [0, top, 0.1]);
+  }
+  if (C.acc === 'antenne') {
+    add(new THREE.CylinderGeometry(0.018, 0.018, 0.55, 12), '#c8c8d0', [0.1, top + 0.2, 0], [0, 0, -0.25]);
+    add(new THREE.SphereGeometry(0.09, 24, 16), '#ffd166', [0.17, top + 0.48, 0], [0, 0, 0], '#ffb300');
+  }
+  if (C.acc === 'couronne') {
+    add(new THREE.CylinderGeometry(0.3, 0.3, 0.14, 40, 1, true), '#f2c14e', [0, top, 0]);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(new THREE.ConeGeometry(0.06, 0.16, 12), '#f2c14e', [Math.sin(a) * 0.3, top + 0.15, Math.cos(a) * 0.3]);
+    }
+  }
+  if (C.acc === 'chapeau') {
+    add(new THREE.CylinderGeometry(0.5, 0.5, 0.04, 48), '#2b2533', [0, top - 0.05, 0]);
+    add(new THREE.CylinderGeometry(0.3, 0.32, 0.42, 48), '#2b2533', [0, top + 0.17, 0]);
+    add(new THREE.CylinderGeometry(0.325, 0.325, 0.08, 48), '#b83a3a', [0, top + 0.02, 0]);
+  }
+}
+
+// ---------- costumes: a full-face mask drawn live on canvases (colour, glow, shape) ----------
+const costume = new THREE.Group(); body.add(costume);
+const CW = 512, CPH = 2.1, CTH = 1.8; // canvas size, angular width and height of the face patch
+const mk2d = () => { const c = document.createElement('canvas'); c.width = c.height = CW; return [c, c.getContext('2d')]; };
+const [cCol, cc] = mk2d(), [cGlow, cg] = mk2d(), [cAlpha, ca] = mk2d();
+const cColTex = new THREE.CanvasTexture(cCol); cColTex.colorSpace = THREE.SRGBColorSpace;
+const cGlowTex = new THREE.CanvasTexture(cGlow); cGlowTex.colorSpace = THREE.SRGBColorSpace;
+const cAlphaTex = new THREE.CanvasTexture(cAlpha);
+const faceMesh = new THREE.Mesh(undefined, new THREE.MeshStandardMaterial({
+  map: cColTex, emissive: '#ffffff', emissiveMap: cGlowTex, emissiveIntensity: 2.2, alphaMap: cAlphaTex, alphaTest: 0.5, roughness: 0.6 }));
+const horns = new THREE.Group();
+costume.add(faceMesh, horns);
+// Angles on the face (radians, b up) to canvas pixels
+const KX = CW / CPH, KY = CW / CTH;
+const X = (a) => CW / 2 + a * KX, Y = (b) => CW / 2 - b * KY;
+const ell = (ctx, a, b, ra, rb, rot = 0) => { ctx.beginPath(); ctx.ellipse(X(a), Y(b), Math.max(ra * KX, 0.5), Math.max(rb * KY, 0.5), rot, 0, Math.PI * 2); };
+const poly = (ctx, pts) => { ctx.beginPath(); pts.forEach(([a, b], i) => (i ? ctx.lineTo(X(a), Y(b)) : ctx.moveTo(X(a), Y(b)))); ctx.closePath(); };
+const glowFill = (color, blur = 26) => { cg.shadowColor = color; cg.shadowBlur = blur; cg.fillStyle = color; cg.fill(); cg.shadowBlur = 0; };
+
+function buildCostume() {
+  costume.visible = C.costume !== 'aucun';
+  for (const h of [...horns.children]) { horns.remove(h); h.geometry.dispose(); h.material.dispose(); }
+  if (!costume.visible) return;
+  faceMesh.geometry.dispose?.();
+  faceMesh.geometry = patch(CPH, CTH, 1.0 + C.len * 0.45, Math.PI / 2 + 0.05);
+  ca.fillStyle = '#000'; ca.fillRect(0, 0, CW, CW); ca.fillStyle = '#fff';
+  if (C.costume === 'crane') {
+    ell(ca, 0, 0.16, 0.92, 0.72); ca.fill();
+    ca.beginPath(); ca.roundRect(X(-0.5), Y(-0.05), 1.0 * KX, 0.78 * KY, 50); ca.fill();
+  } else { ell(ca, 0, 0, 0.98, 0.86); ca.fill(); }
+  cAlphaTex.needsUpdate = true;
+  if (C.costume === 'diable') {
+    for (const s of [-1, 1]) {
+      const g = new THREE.ConeGeometry(0.1, 0.38, 24); g.translate(0, 0.19, 0);
+      const h = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#8e0b24', roughness: 0.35 }));
+      h.position.copy(deform(new THREE.Vector3(s * 0.42, 0.86, 0.2).normalize())).multiplyScalar(1 + C.len * 0.4);
+      h.rotation.z = -s * 0.45;
+      horns.add(h);
+    }
+  }
+}
+
+function drawCostume(c, up, gx, gy, t) {
+  const st = C.costume, ey = C.eyeY, gp = C.gap;
+  const op = THREE.MathUtils.clamp(1 - up, 0.05, 1.15), mo = c.open, sm = c.smile, tl = c.tilt, my = -0.42;
+  cc.clearRect(0, 0, CW, CW);
+  cg.fillStyle = '#000'; cg.fillRect(0, 0, CW, CW);
+  const radial = (c0, c1) => { const g = cc.createRadialGradient(X(-0.25), Y(0.3), 10, X(0), Y(0), CW * 0.62); g.addColorStop(0, c0); g.addColorStop(1, c1); cc.fillStyle = g; cc.fillRect(0, 0, CW, CW); };
+
+  if (st === 'citrouille') {
+    radial('#ffb347', '#c4520a');
+    cc.strokeStyle = 'rgba(110,40,0,0.35)'; cc.lineWidth = 9;
+    for (let i = -3; i <= 3; i++) { cc.beginPath(); cc.moveTo(X(i * 0.13), Y(0.9)); cc.quadraticCurveTo(X(i * 0.32), Y(0), X(i * 0.13), Y(-0.9)); cc.stroke(); }
+    const flick = 0.85 + 0.15 * Math.sin(t * 23) * Math.sin(t * 7);
+    const holes = [];
+    for (const s of [-1, 1]) {
+      const ex = s * gp, h = 0.22 * op, w = 0.15;
+      holes.push([[ex - w, ey - h / 2], [ex + w, ey - h / 2], [ex - s * tl * 0.1, ey + h / 2]]);
+    }
+    holes.push([[-0.06, -0.17], [0.06, -0.17], [0, -0.06]]);
+    const w = 0.42, mh = 0.07 + mo * 0.22, top = (x) => my + 0.05 + sm * 0.12 * (x / w) ** 2;
+    const mouth = [];
+    for (let i = 0; i <= 12; i++) { const x = -w + (2 * w * i) / 12; mouth.push([x, top(x) - (i === 4 || i === 8 ? 0.05 : 0)]); }
+    for (let i = 12; i >= 0; i--) { const x = -w + (2 * w * i) / 12; mouth.push([x, top(x) - mh * (1 - (x / w) ** 2 * 0.6) - (i === 6 ? -0.04 : 0)]); }
+    holes.push(mouth);
+    for (const p of holes) { poly(cc, p); cc.fillStyle = '#3a1600'; cc.fill(); poly(cg, p); glowFill(`rgba(255,${Math.round(190 * flick)},60,1)`); }
+  }
+
+  if (st === 'crane') {
+    radial('#fbf6ea', '#cfc6b0');
+    cc.fillStyle = 'rgba(0,0,0,0.12)'; for (const s of [-1, 1]) { ell(cc, s * 0.42, -0.16, 0.16, 0.1); cc.fill(); }
+    for (const s of [-1, 1]) {
+      ell(cc, s * gp, ey, 0.18, 0.16, -s * tl * 0.5); cc.fillStyle = '#1a1410'; cc.fill();
+      if (op > 0.15) { ell(cg, s * gp + gx * 0.06, ey + gy * 0.05, 0.045, 0.045 * Math.min(op, 1)); glowFill(C.iris, 30); }
+    }
+    poly(cc, [[-0.07, -0.13], [0.07, -0.13], [0, 0.0]]); cc.fillStyle = '#1a1410'; cc.fill();
+    const d = mo * 0.16, curve = (x) => sm * 0.035 * (x / 0.3) ** 2;
+    if (d > 0.01) { cc.fillStyle = '#1a1410'; cc.fillRect(X(-0.32), Y(my + 0.01), 0.64 * KX, (d + 0.02) * KY); }
+    cc.fillStyle = '#f6f1e2'; cc.strokeStyle = '#3a3226'; cc.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      const x = -0.3 + i * 0.075;
+      cc.beginPath(); cc.roundRect(X(x), Y(my + 0.09 + curve(x)), 0.068 * KX, 0.08 * KY, 6); cc.fill(); cc.stroke();
+      cc.beginPath(); cc.roundRect(X(x), Y(my - d + curve(x)), 0.068 * KX, 0.075 * KY, 6); cc.fill(); cc.stroke();
+    }
+  }
+
+  if (st === 'momie') {
+    cc.fillStyle = '#d9cdb0'; cc.fillRect(0, 0, CW, CW);
+    for (let i = 0; i < 13; i++) {
+      const y0 = 0.95 - i * 0.16, k = Math.sin(i * 1.7) * 0.09;
+      poly(cc, [[-1.1, y0 + k], [1.1, y0 - k], [1.1, y0 - k - 0.15], [-1.1, y0 + k - 0.15]]);
+      cc.fillStyle = i % 2 ? '#e8dfc8' : '#cfc2a3'; cc.fill();
+      cc.strokeStyle = 'rgba(90,70,40,0.5)'; cc.lineWidth = 3; cc.stroke();
+    }
+    for (const s of [-1, 1]) {
+      ell(cc, s * gp, ey, 0.17, 0.1 * op + 0.012); cc.fillStyle = '#241c12'; cc.fill();
+      if (op > 0.15) {
+        ell(cc, s * gp, ey, 0.1, 0.075 * Math.min(op, 1)); cc.fillStyle = '#f3efe6'; cc.fill();
+        ell(cc, s * gp + gx * 0.05, ey + gy * 0.03, 0.045, 0.045 * Math.min(op, 1)); cc.fillStyle = C.iris; cc.fill();
+        ell(cc, s * gp + gx * 0.05, ey + gy * 0.03, 0.02, 0.02 * Math.min(op, 1)); cc.fillStyle = '#000'; cc.fill();
+      }
+    }
+    // A loose strip that sways over one eye
+    const sw = Math.sin(t * 1.5) * 0.03;
+    poly(cc, [[-gp - 0.25, ey + 0.2], [-gp + 0.2, ey + 0.12 + sw], [-gp + 0.18, ey + 0.02 + sw], [-gp - 0.27, ey + 0.1]]);
+    cc.fillStyle = '#e8dfc8'; cc.fill(); cc.stroke();
+    ell(cc, 0, my, 0.16 * c.width, 0.02 + mo * 0.1); cc.fillStyle = '#241c12'; cc.fill();
+  }
+
+  if (st === 'luchador') {
+    cc.fillStyle = C.lens; cc.fillRect(0, 0, CW, CW);
+    cc.fillStyle = '#ffffff'; cc.fillRect(X(-0.04), 0, 0.08 * KX, Y(0.32));
+    poly(cc, [[0, 0.72], [0.12, 0.6], [0, 0.48], [-0.12, 0.6]]); cc.fillStyle = '#ffd23f'; cc.fill();
+    for (const s of [-1, 1]) {
+      const rot = -s * 0.25 - s * tl * 0.4;
+      ell(cc, s * gp, ey, 0.27, 0.19, rot); cc.fillStyle = '#ffd23f'; cc.fill();
+      ell(cc, s * gp, ey, 0.21, 0.14, rot); cc.fillStyle = '#ffffff'; cc.fill();
+      ell(cc, s * gp, ey, 0.17, 0.11, rot); cc.fillStyle = '#1a1018'; cc.fill();
+      if (op > 0.12) {
+        ell(cc, s * gp, ey, 0.15, 0.095 * Math.min(op, 1), rot); cc.fillStyle = '#f3efe6'; cc.fill();
+        ell(cc, s * gp + gx * 0.05, ey + gy * 0.03, 0.05, 0.05 * Math.min(op, 1)); cc.fillStyle = C.iris; cc.fill();
+        ell(cc, s * gp + gx * 0.05, ey + gy * 0.03, 0.022, 0.022 * Math.min(op, 1)); cc.fillStyle = '#000'; cc.fill();
+      }
+    }
+    ell(cc, 0, my, 0.2 * c.width + 0.04, 0.09 + mo * 0.12); cc.fillStyle = '#ffd23f'; cc.fill();
+    ell(cc, 0, my, 0.15 * c.width + 0.03, 0.04 + mo * 0.12); cc.fillStyle = '#2a0b10'; cc.fill();
+    if (mo > 0.3) { ell(cc, 0, my - mo * 0.07, 0.08, 0.03 + mo * 0.03); cc.fillStyle = '#d9576b'; cc.fill(); }
+  }
+
+  if (st === 'fantome') {
+    radial('#ffffff', '#c9d3ea');
+    ell(cg, 0, 0, 0.98, 0.86); cg.fillStyle = '#1e2129'; cg.fill();
+    for (const s of [-1, 1]) {
+      ell(cc, s * gp, ey + 0.02, 0.09, 0.15 * op + 0.01, -s * tl * 0.3); cc.fillStyle = '#111'; cc.fill();
+      if (op > 0.3) { ell(cc, s * gp + 0.03, ey + 0.08, 0.02, 0.02); cc.fillStyle = '#fff'; cc.fill(); }
+    }
+    ell(cc, 0, my + 0.05, 0.07 + 0.05 * c.width, 0.05 + mo * 0.16 + Math.max(-sm, 0) * 0.03); cc.fillStyle = '#111'; cc.fill();
+  }
+
+  if (st === 'diable') {
+    radial('#e0284f', '#6e0618');
+    cc.strokeStyle = '#3a0010'; cc.lineWidth = 18; cc.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      cc.beginPath(); cc.moveTo(X(s * (gp - 0.17)), Y(ey + 0.13 - tl * 0.05)); cc.lineTo(X(s * (gp + 0.18)), Y(ey + 0.25)); cc.stroke();
+      const rot = -s * (0.35 + tl * 0.4);
+      ell(cc, s * gp, ey, 0.15, 0.08 * op + 0.01, rot); cc.fillStyle = '#2a0008'; cc.fill();
+      ell(cg, s * gp, ey, 0.15, 0.08 * op + 0.01, rot); glowFill('#ffd400');
+      if (op > 0.2) { ell(cg, s * gp + gx * 0.04, ey, 0.015, 0.065 * Math.min(op, 1)); cg.fillStyle = '#000'; cg.fill(); }
+    }
+    const w = 0.4, top = (x) => my + 0.04 + (sm + 0.5) * 0.1 * (x / w) ** 2, bot = (x) => top(x) - (0.05 + mo * 0.2) * (1 - (x / w) ** 2);
+    const pts = [];
+    for (let i = 0; i <= 16; i++) { const x = -w + (2 * w * i) / 16; pts.push([x, top(x)]); }
+    for (let i = 16; i >= 0; i--) { const x = -w + (2 * w * i) / 16; pts.push([x, bot(x)]); }
+    poly(cc, pts); cc.fillStyle = '#1a0006'; cc.fill();
+    cc.fillStyle = '#ffffff';
+    for (const s of [-1, 1]) { const fx = s * 0.13; poly(cc, [[fx - 0.035, top(fx)], [fx + 0.035, top(fx)], [fx, top(fx) - 0.09]]); cc.fill(); }
+  }
+  cColTex.needsUpdate = true; cGlowTex.needsUpdate = true;
+}
+
+// ---------- apply the whole configuration ----------
+let bodyScale = new THREE.Vector3(1, 1, 1);
+const onSurface = (x, y) => deform(new THREE.Vector3(x, y, Math.sqrt(Math.max(0.05, 1 - x * x - y * y))));
+function apply(rebuild = true) {
+  if (rebuild) { buildBody(); buildMouthPatch(); buildEars(); buildAcc(); }
+  bodyScale.set(C.w, C.h, C.d);
+  const fur = new THREE.Color(C.fur);
+  S.uColor.value.copy(fur);
+  S.uTip.value.copy(fur).lerp(new THREE.Color('#ffffff'), 0.55);
+  S.uBrowCol.value.copy(fur).multiplyScalar(0.4);
+  lidMat.color.copy(fur).multiplyScalar(0.55);
+  S.uLen.value = C.len;
+  S.uDensity.value = THREE.MathUtils.clamp(150 - C.len * 230, 60, 140);
+  S.uLean.value = 0.3 + C.shag * 1.6;
+  eyeU.uIris.value.set(C.iris);
+  eyeU.uSlit.value = C.slit;
+  eyeU.uStyle.value = { realiste: 0, lumineux: 1, cartoon: 2, visiere: 0 }[C.eyeStyle] ?? 0;
+  const visorOn = C.eyeStyle === 'visiere';
+  visor.visible = visorOn;
+  buildVisor();
+  S.uEyeRad.value = visorOn ? 0.48 : 0.31 * C.eye;
+  S.uBrowOn.value = visorOn ? 0 : 1;
+  haloMat.color.set(C.iris);
+  for (const e of eyes) { e.socket.visible = !visorOn; e.halo.visible = C.eyeStyle === 'lumineux'; }
+  // A costume covers the whole face: it hides the eyes, goggles, mouth and brows underneath
+  buildCostume();
+  mouthPatch.visible = !costume.visible;
+  if (costume.visible) { visor.visible = false; for (const e of eyes) e.socket.visible = false; S.uEyeRad.value = 0.62; S.uBrowOn.value = 0; }
+  S.uMaskCol.value.set(C.mask); S.uMaskAmt.value = C.maskAmt; S.uMaskSize.value = C.maskSize;
+  S.uLightAmt.value = C.night ? 0.28 : 1;
+  sun.intensity = C.night ? 0.35 : 2;
+  scene.environmentIntensity = C.night ? 0.1 : 0.6;
+  S.uRender.value = { fourrure: 0, cartoon: 1, argile: 2, holo: 3, croquis: 4, pixel: 0 }[C.render] ?? 0;
+  S.uHolo.value.set(C.iris).lerp(new THREE.Color('#ffffff'), 0.35);
+  outlineMat.color.set(C.render === 'croquis' ? '#2a2830' : '#141218');
+  renderer.setPixelRatio(C.render === 'pixel' ? 0.2 : Math.min(devicePixelRatio, 2));
+  renderer.domElement.style.imageRendering = C.render === 'pixel' ? 'pixelated' : '';
+  fit();
+  for (const e of eyes) {
+    const dir = new THREE.Vector3(e.s * C.gap, C.eyeY, 0.92).normalize();
+    const p = deform(dir);
+    e.socket.position.copy(p).multiplyScalar(0.92);
+    // Counter the body's per-axis scale so the eyes stay round
+    e.socket.scale.set(C.eye / bodyScale.x, C.eye / bodyScale.y, C.eye / bodyScale.z);
+    e.socket.rotation.y = e.s * C.gap * 0.85;
+    S[e.s < 0 ? 'uEyeL' : 'uEyeR'].value.copy(p);
+  }
+  // Ears and hat keep their own proportions whatever the body shape
+  for (const g of [...earsGroup.children, ...accGroup.children, ...horns.children]) g.scale.set(1 / bodyScale.x, 1 / bodyScale.y, 1 / bodyScale.z);
+  S.uCheekL.value.copy(onSurface(-0.55, C.eyeY - 0.22));
+  S.uCheekR.value.copy(onSurface(0.55, C.eyeY - 0.22));
+}
+
+// ---------- expressions ----------
+const EX = {
+  neutre:    { up: 0.1, low: 0.05, tilt: 0, browY: 0, browTilt: 0, pupil: 0.5, smile: 0.15, open: 0, width: 0.7, blush: 0, gx: 0, gy: 0 },
+  joie:      { up: 0.12, low: 0.38, tilt: 0, browY: 0.05, browTilt: -0.1, pupil: 0.5, smile: 0.95, open: 0.3, width: 1.0, blush: 0.6, gx: 0, gy: 0.05 },
+  rire:      { up: 0.72, low: 0.62, tilt: -0.1, browY: 0.08, browTilt: -0.2, pupil: 0.5, smile: 1, open: 0.85, width: 1.1, blush: 0.9, gx: 0, gy: 0, bounce: 1 },
+  colere:    { up: 0.42, low: 0.2, tilt: 0.4, browY: -0.07, browTilt: 0.9, pupil: 0.28, smile: -0.7, open: 0.12, width: 0.65, blush: 0.25, gx: 0, gy: 0 },
+  tristesse: { up: 0.45, low: 0.05, tilt: -0.35, browY: 0.04, browTilt: -0.8, pupil: 0.55, smile: -0.85, open: 0, width: 0.5, blush: 0, gx: 0, gy: -0.25 },
+  surprise:  { up: -0.15, low: -0.05, tilt: 0, browY: 0.16, browTilt: 0, pupil: 0.24, smile: 0, open: 0.75, width: 0.42, blush: 0, gx: 0, gy: 0.05 },
+  peur:      { up: -0.1, low: 0.1, tilt: -0.2, browY: 0.13, browTilt: -0.6, pupil: 0.2, smile: -0.5, open: 0.4, width: 0.85, blush: 0, gx: 0, gy: 0, tremble: 1 },
+  mefiance:  { up: 0.55, low: 0.32, tilt: 0.15, browY: -0.02, browTilt: 0.4, pupil: 0.35, smile: -0.15, open: 0, width: 0.45, blush: 0, gx: 0.45, gy: 0 },
+  amour:     { up: 0.22, low: 0.4, tilt: -0.1, browY: 0.06, browTilt: -0.3, pupil: 0.72, smile: 0.7, open: 0.05, width: 0.8, blush: 1, gx: 0, gy: 0 },
+  sommeil:   { up: 1.0, low: 0.25, tilt: -0.05, browY: -0.03, browTilt: 0, pupil: 0.6, smile: 0.05, open: 0.12, width: 0.35, blush: 0.15, gx: 0, gy: -0.2, sleep: 1 },
+};
+const cur = { ...EX.neutre, bounce: 0, tremble: 0, sleep: 0 };
+let target = EX.neutre;
+
+// ---------- scenarios: looping keyframed sequences of an over-excited creature ----------
+// A key carries what changes; the rest is inherited from the key before it.
+// Numbers are eased between keys; mood and bubble switch at their key.
+const TAU = Math.PI * 2;
+const SCENARIOS = {
+  brillant: { label: '✨ Un truc brillant !', len: 8, keys: [
+    [0, { mood: 'neutre', bubble: '' }], [0.8, { gx: 0.6, ry: 0.45 }], [1.3, { gx: -0.6, ry: -0.45 }],
+    [1.8, { gx: 0.5, gy: 0.2, ry: 0.5, mood: 'surprise', bubble: '✨', s: 1.15 }], [2.4, {}],
+    [3.2, { x: 1.3, z: 0.5, rz: -0.25, mood: 'joie', s: 0.92, bubble: '' }], [4.5, { rz: 0, mood: 'amour', gx: 0.2, gy: -0.25, s: 1 }],
+    [5.0, { gx: -0.7, ry: -0.6, mood: 'surprise', bubble: '❗' }], [6.0, { x: -1.2, z: 0.2, rz: 0.25, mood: 'rire', bubble: '' }],
+    [7.2, { rz: 0, mood: 'joie' }], [8, { x: 0, z: 0, ry: 0, gx: 0, gy: 0, mood: 'neutre' }]],
+    fx: (t) => ({ y: (t > 2.4 && t < 3.2) || (t > 5 && t < 6) || t > 7.2 ? Math.abs(Math.sin(t * 13)) * 0.14 : 0 }) },
+  cafe: { label: '☕ Café ×5', len: 6, keys: [
+    [0, { mood: 'joie', bubble: '☕' }], [1.2, { bubble: '' }], [2.5, { ry: 0, mood: 'surprise' }], [3.3, { ry: TAU, mood: 'rire', bubble: '⚡' }],
+    [4.5, { mood: 'joie', bubble: '' }], [6, { ry: TAU }]],
+    fx: (t) => ({ x: Math.sin(t * 55) * 0.04, y: Math.abs(Math.sin(t * 8.5)) * 0.25, rz: Math.sin(t * 30) * 0.05,
+      gx: Math.sin(t * 17) * 0.5, gy: Math.cos(t * 13) * 0.3 }) },
+  hyperfocus: { label: '🎯 Hyperfocus', len: 9, keys: [
+    [0, { mood: 'neutre', bubble: '' }], [1, { mood: 'mefiance', z: 0.75, s: 0.96, bubble: '🎯' }], [5, { z: 0.95 }],
+    [5.4, { mood: 'surprise', s: 1.2, bubble: '💥' }], [6.2, { mood: 'rire', y: 0.35, s: 1, bubble: '' }], [8, { mood: 'joie', z: 0, y: 0 }], [9, { mood: 'neutre' }]],
+    fx: (t) => (t > 5.4 && t < 8 ? { y: Math.abs(Math.sin(t * 10)) * 0.3, ry: (t - 5.4) * 5 } : t > 1 && t < 5 ? { x: Math.sin(t * 60) * 0.004 } : {}) },
+  trampoline: { label: '🤸 Trampoline', len: 4, keys: [[0, { mood: 'rire', bubble: '' }], [2.9, { bubble: '🤸' }], [3.3, { bubble: '' }], [4, {}]],
+    fx: (t) => {
+      const p = t % 1, h = 4 * p * (1 - p);
+      return { y: h * 1.1 - 0.05, s: p < 0.08 || p > 0.92 ? 0.72 : 1 + h * 0.15, gy: h * 0.5, rx: t >= 2 && t < 3 ? -TAU * p : 0 };
+    } },
+  zigzag: { label: '⚡ Zigzag', len: 6, keys: [[0, { mood: 'joie', bubble: '' }], [1.5, { mood: 'rire' }], [3, { mood: 'joie', bubble: '💨' }], [4.5, { mood: 'rire', bubble: '' }], [6, {}]],
+    fx: (t) => ({ x: Math.sin(t * 2.1) * 1.6, z: Math.cos(t * 1.3) * 0.6, rz: -Math.cos(t * 2.1) * 0.35, ry: Math.sin(t * 2.1) * 0.6,
+      y: Math.abs(Math.sin(t * 9)) * 0.12, gx: Math.cos(t * 2.1) * 0.5 }) },
+  idee: { label: '💡 Idée… oubliée', len: 8, keys: [
+    [0, { mood: 'mefiance', gx: 0.3, gy: 0.3, bubble: '' }], [1.5, { mood: 'surprise', s: 1.25, y: 0.5, gx: 0, gy: 0.1, bubble: '💡' }],
+    [2.2, { mood: 'joie', s: 1, y: 0 }], [3.5, { x: 0.8, bubble: '' }], [4.2, { mood: 'neutre' }],
+    [5.2, { mood: 'tristesse', gx: -0.3, gy: -0.2, bubble: '❓' }], [6.5, {}], [7.2, { mood: 'surprise', s: 1.2, gx: 0, gy: 0.1, bubble: '💡' }],
+    [8, { mood: 'joie', x: 0, s: 1, bubble: '' }]],
+    fx: (t) => (t > 2.2 && t < 3.5 ? { y: Math.abs(Math.sin(t * 12)) * 0.15 } : {}) },
+  // A short story: asleep, a cake smell, the feast, a bee steals it, a sulk, back to sleep
+  gateau: { label: '🎬 Le gâteau', len: 26, keys: [
+    [0, { mood: 'sommeil', s: 0.95, y: -0.1, bubble: '💤' }], [2.5, {}],
+    [3, { mood: 'mefiance', bubble: '👃', s: 1, y: 0, gx: 0.4, gy: 0.3 }], [4.2, { ry: 0.5 }],
+    [4.6, { mood: 'surprise', bubble: '🍰', s: 1.2, gx: 0.6, gy: 0.1 }],
+    [5.6, { mood: 'amour', bubble: '', s: 1 }], [7.5, { x: 1.4, z: 0.3, rz: -0.2, mood: 'joie' }],
+    [8.5, { rz: 0, ry: 0.3, gx: -0.3, gy: -0.3, mood: 'amour', bubble: '😋' }],
+    [10, { mood: 'rire', bubble: '' }], [11.5, {}],
+    [12, { mood: 'surprise', bubble: '🐝', ry: -0.5, gx: -0.7, gy: 0.3, s: 1.15 }],
+    [13, { mood: 'peur', bubble: '', s: 0.9 }], [14.5, { x: -1.4, z: 0.2, rz: 0.3 }],
+    [16, { x: -0.6, rz: 0, ry: 0.4, mood: 'colere', bubble: '💢', s: 1.1, gx: 0.6, gy: 0 }], [17.5, {}],
+    [18, { mood: 'tristesse', bubble: '😢', s: 0.95, gx: 0, gy: -0.3 }], [20, { x: 0, ry: 0, bubble: '' }],
+    [21, { mood: 'tristesse' }], [22, { mood: 'sommeil', bubble: '💤', s: 0.95, y: -0.1, gx: 0, gy: 0 }], [26, {}]],
+    fx: (t) => (t < 2.5 || t > 22 ? { s: 1 + Math.sin(t * 2.2) * 0.03 }
+      : t > 5.6 && t < 7.5 ? { y: Math.abs(Math.sin(t * 11)) * 0.18 }
+      : t > 8.5 && t < 11.5 ? { y: Math.abs(Math.sin(t * 14)) * 0.05, s: 1 + Math.abs(Math.sin(t * 14)) * 0.04 }
+      : t > 13 && t < 14.5 ? { x: Math.sin(t * 50) * 0.03 }
+      : t > 16 && t < 17.5 ? { y: Math.abs(Math.sin(t * 16)) * 0.12, rz: Math.sin(t * 16) * 0.08 } : {}) },
+};
+const SC0 = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1, gx: 0, gy: 0 };
+for (const sc of Object.values(SCENARIOS)) {
+  let prev = { ...SC0, mood: 'neutre', bubble: '' };
+  sc.keys = sc.keys.map(([t, k]) => [t, (prev = { ...prev, ...k })]);
+}
+function sampleScenario(sc, t) {
+  const keys = sc.keys;
+  let i = 0;
+  while (i < keys.length - 1 && keys[i + 1][0] <= t) i++;
+  const [ta, a] = keys[i], [tb, b] = keys[Math.min(i + 1, keys.length - 1)];
+  const u = tb > ta ? THREE.MathUtils.smoothstep(t, ta, tb) : 0;
+  const out = { mood: a.mood, bubble: a.bubble };
+  for (const n of Object.keys(SC0)) out[n] = a[n] + (b[n] - a[n]) * u;
+  const fx = sc.fx ? sc.fx(t) : {};
+  for (const [n, v] of Object.entries(fx)) out[n] = n === 's' ? out[n] * v : out[n] + v;
+  return out;
+}
+let scen = null, scenT = 0, sc = { ...SC0 };
+
+// Speech bubble above the head (an emoji drawn on a sprite)
+const bubC = document.createElement('canvas'); bubC.width = bubC.height = 128;
+const bubCtx = bubC.getContext('2d');
+const bubTex = new THREE.CanvasTexture(bubC); bubTex.colorSpace = THREE.SRGBColorSpace;
+// Drawn last and over everything: long fur used to swallow it
+const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubTex, transparent: true, depthWrite: false, depthTest: false }));
+bubble.renderOrder = 999;
+bubble.position.set(1.2, 0.85, 0.3); bubble.visible = false;
+root.add(bubble);
+let bubNow = '', bubAt = 0;
+function setBubble(b, t) {
+  if (b === bubNow) return;
+  bubNow = b; bubAt = t;
+  bubCtx.clearRect(0, 0, 128, 128);
+  if (b) {
+    bubCtx.fillStyle = 'rgba(255,255,255,0.92)'; bubCtx.beginPath(); bubCtx.arc(64, 60, 52, 0, TAU); bubCtx.fill();
+    bubCtx.beginPath(); bubCtx.moveTo(30, 95); bubCtx.lineTo(18, 124); bubCtx.lineTo(52, 104); bubCtx.fill();
+    bubCtx.font = '64px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    bubCtx.textAlign = 'center'; bubCtx.textBaseline = 'middle'; bubCtx.fillText(b, 64, 64);
+  }
+  bubTex.needsUpdate = true;
+  bubble.visible = !!b;
+}
+
+// ---------- photo: a posed, transparent PNG of the creature (the deck's thumbnails) ----------
+const pick = (a) => a[(Math.random() * a.length) | 0];
+function snapshot() {
+  // Same framing for every creature: fit a square camera on its own visible size (fur length included),
+  // whatever the window shape or the camera step-back used for long fur
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3(), tmp = new THREE.Box3();
+  root.traverseVisible((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    box.union(tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+  });
+  box.expandByScalar(C.len * 0.3); // the body geometry already grows with the fur length
+  // Frame the box's front face, not its bounding sphere: the sphere leaves too much room around tall ears
+  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+  const savedPos = camera.position.clone(), savedAspect = camera.aspect;
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  const dist = (Math.max(size.x, size.y) / 2 * 1.08) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + size.z / 2;
+  camera.position.copy(center).addScaledVector(dir, dist);
+  camera.lookAt(center);
+  camera.aspect = 1; camera.updateProjectionMatrix();
+  try {
+    renderer.setSize(360, 360, false);
+    renderer.render(scene, camera);
+    const src = renderer.domElement, side = Math.min(src.width, src.height);
+    const c = document.createElement('canvas'); c.width = c.height = 180;
+    // Transparent: the deck paints the tile under it in the app's theme
+    c.getContext('2d').drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, 180, 180);
+    return c.toDataURL('image/png');
+  } finally {
+    camera.position.copy(savedPos); camera.aspect = savedAspect; camera.lookAt(controls.target);
+    fit();
+  }
+}
+// The asked mood (a random lively one by default), held while the face settles, then the photo
+const POSE_MOODS = ['joie', 'rire', 'surprise', 'amour', 'mefiance', 'colere', 'peur', 'tristesse'];
+async function posedSnapshot(mood = '') {
+  const keepTarget = target, keepScen = scen;
+  scen = null;
+  target = EX[mood] ?? EX[pick(POSE_MOODS)];
+  await new Promise((r) => setTimeout(r, 700));
+  try { return snapshot(); } finally { target = keepTarget; scen = keepScen; }
+}
+// Nothing is drawn before the first configuration: never a stand-in creature
+root.visible = false;
+apply();
+
+// ---------- puppet: pose, gaze, talk and moves sent by the scene page ----------
+const P = { x: 0, y: 0, ry: 0, rz: 0, gx: 0, gy: 0, s: 1 }, Pnow = { ...P };
+let pTalk = false, pListen = false, pMove = '', pMoveAt = 0, pBubble = '', pAmp = -1;
+addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.cfg) { C = { ...DEFAULT, ...shapeParams(SHAPES[m.cfg.shape] ? m.cfg.shape : 'boule'), ...m.cfg }; apply(true); root.visible = true; }
+  if (m.mood && EX[m.mood]) { target = EX[m.mood]; scen = null; }
+  if (m.pose) Object.assign(P, m.pose);
+  if ('talk' in m) pTalk = !!m.talk;
+  if ('move' in m) { pMove = m.move; pMoveAt = nowS(); }
+  if ('bubble' in m) pBubble = m.bubble;
+  if ('listen' in m) pListen = !!m.listen;
+  if ('amp' in m) pAmp = m.amp;
+  // Play one of the looping scenarios (null stops it), or take a transparent photo
+  if ('scenario' in m) { scen = m.scenario && SCENARIOS[m.scenario] ? m.scenario : null; scenT = 0; }
+  if (m.snapshot) {
+    posedSnapshot(m.mood || '')
+      .then((png) => parent.postMessage({ snapshot: m.snapshot, png }, '*'))
+      .catch((err) => { console.error('[fur stage] snapshot failed', err); parent.postMessage({ snapshot: m.snapshot, error: String(err) }, '*'); });
+  }
+});
+parent.postMessage({
+  puppetReady: true,
+  moods: Object.keys(EX),
+  scenarios: Object.fromEntries(Object.entries(SCENARIOS).map(([k, v]) => [k, { len: v.len }])),
+}, '*');
+function puppetSc(t, dt) {
+  const k = 1 - Math.exp(-dt * 6);
+  for (const n of Object.keys(P)) Pnow[n] += (P[n] - Pnow[n]) * k;
+  const o = { ...SC0, x: Pnow.x, y: Pnow.y, ry: Pnow.ry, rz: Pnow.rz, gx: Pnow.gx, gy: Pnow.gy, s: Pnow.s };
+  const p = nowS() - pMoveAt;
+  // Calm reactions: the speaker bobs its head a little, the listener nods slowly
+  if (pTalk) o.rx += Math.sin(t * 5) * 0.03;
+  if (pListen) { o.rx += Math.max(0, Math.sin(t * 1.7)) * 0.07; o.gy -= 0.05; }
+  if (pMove === 'hoche') o.rx += Math.sin(p * 7) * 0.12 * Math.max(0, 1 - p / 1.6);
+  else if (pMove === 'saut') o.y += Math.abs(Math.sin(p * 7)) * 0.18;
+  else if (pMove === 'tourne' && p < 1) o.ry += TAU * THREE.MathUtils.smoothstep(p, 0, 0.9);
+  else if (pMove === 'salto' && p < 1.2) { o.rx -= TAU * THREE.MathUtils.smoothstep(p, 0.1, 0.9); o.y += Math.sin(Math.min(1, p / 1.1) * Math.PI) * 0.9; }
+  else if (pMove === 'tremble') o.x += Math.sin(t * 50) * 0.03;
+  else if (pMove === 'trepigne') { o.y += Math.abs(Math.sin(p * 16)) * 0.1; o.rz += Math.sin(p * 16) * 0.08; }
+  // Entrance: grows from nothing with an overshoot; exit: the reverse
+  else if (pMove === 'pop') { const u = Math.min(1, p / 0.45), c = 2.2; o.k = u >= 1 ? 1 : Math.max(0.001, 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2); o.y += (1 - u) * -0.4; }
+  else if (pMove === 'popout') { const u = Math.min(1, p / 0.35); o.k = Math.max(0.001, 1 - u * u); }
+  else if (pMove === 'non') o.ry += Math.sin(p * 14) * 0.28 * Math.max(0, 1 - p / 1.1);
+  else if (pMove === 'danse') { o.x += Math.sin(p * 6) * 0.35; o.y += Math.abs(Math.sin(p * 12)) * 0.22; o.rz += -Math.cos(p * 6) * 0.22; o.ry += Math.sin(p * 6) * 0.35; }
+  else if (pMove === 'fier') { o.s *= 1 + Math.min(1, p / 0.4) * 0.08; o.rx -= Math.min(1, p / 0.4) * 0.12; }
+  return o;
+}
+
+// ---------- animation ----------
+const clock = new THREE.Clock();
+const prev = new THREE.Vector3(), vel = new THREE.Vector3();
+let blinkT = 2, saccadeT = 0;
+const saccade = new THREE.Vector2();
+const loopFn = () => {
+  const dt = CAPTURE ? 1 / 30 : Math.min(clock.getDelta(), 0.05);
+  if (CAPTURE) vclock += dt;
+  const t = CAPTURE ? vclock : clock.elapsedTime;
+  S.uTime.value = t;
+  if (scen) {
+    scenT += dt;
+    sc = sampleScenario(SCENARIOS[scen], scenT % SCENARIOS[scen].len);
+    target = EX[sc.mood] ?? EX.neutre;
+    setBubble(sc.bubble, t);
+  } else { sc = puppetSc(t, dt); setBubble(pBubble, t); }
+  // Outside the fur, whatever its length
+  if (bubble.visible) bubble.position.set(1.15 + C.len * 0.75, 0.85 + C.len * 0.45, 0.3);
+  if (bubble.visible) bubble.scale.setScalar(0.6 * Math.min(1, (t - bubAt) * 6) * (1 + Math.sin(t * 8) * 0.04));
+  const k = 1 - Math.exp(-dt * 9);
+  for (const key of Object.keys(cur)) cur[key] += ((target[key] ?? 0) - cur[key]) * k;
+  // Talking: the mouth opens and closes on a syllable rhythm
+  if (pAmp >= 0) cur.open = Math.max(cur.open, pAmp);
+  else if (pTalk) cur.open = Math.max(cur.open, 0.15 + 0.45 * Math.abs(Math.sin(t * 13) * Math.sin(t * 4.3 + 1)));
+
+  blinkT -= dt;
+  if (blinkT < -0.14) blinkT = 2 + Math.random() * 3.5;
+  const blink = blinkT < 0 ? Math.sin((-blinkT / 0.14) * Math.PI) : 0;
+  if ((saccadeT -= dt) < 0) { saccade.set((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.15); saccadeT = 0.6 + Math.random() * 1.8; }
+  const sleep = cur.sleep;
+  const up = Math.max(cur.up, blink * (1 - sleep));
+  for (const e of eyes) {
+    e.up.pivot.rotation.z = -e.s * cur.tilt;
+    e.low.pivot.rotation.z = e.s * cur.tilt * 0.4;
+    e.up.lid.rotation.x = THREE.MathUtils.lerp(-0.62, 0.1, up);
+    e.low.lid.rotation.x = THREE.MathUtils.lerp(0.95, -0.05, cur.low);
+    e.ball.rotation.set(-(cur.gy + sc.gy + saccade.y), cur.gx + sc.gx + saccade.x - e.socket.rotation.y * 0.5, 0);
+  }
+  eyeU.uPupil.value = cur.pupil;
+  if (visor.visible) drawVisor(cur, up, cur.gx + sc.gx + saccade.x * 0.4, cur.gy + sc.gy);
+  if (costume.visible) drawCostume(cur, up, cur.gx + sc.gx + saccade.x, cur.gy + sc.gy, t);
+  for (const [s, A, B] of [[-1, 'uBrowLA', 'uBrowLB'], [1, 'uBrowRA', 'uBrowRB']]) {
+    const by = C.eyeY + 0.33 * C.eye + cur.browY;
+    S[A].value.copy(onSurface(s * (C.gap - 0.2), by - cur.browTilt * 0.07));
+    S[B].value.copy(onSurface(s * (C.gap + 0.15), by + cur.browTilt * 0.05 - 0.05));
+  }
+  S.uBlush.value = cur.blush;
+  drawMouth(cur);
+
+  const breath = Math.sin(t * (sleep > 0.5 ? 1.1 : 2)) * (0.015 + sleep * 0.02);
+  const hop = Math.abs(Math.sin(t * 9)) * 0.12 * cur.bounce;
+  root.position.set(Math.sin(t * 45) * 0.025 * cur.tremble + sc.x, hop + Math.sin(t * 1.6) * 0.03 + sc.y, sc.z);
+  // Squash and stretch keep the volume: taller means thinner
+  const sx = 1 / Math.sqrt(sc.s);
+  body.scale.set(bodyScale.x * (1 + breath - hop * 0.3) * sx, bodyScale.y * (1 - breath + hop * 0.5) * sc.s, bodyScale.z * sx);
+  // Pop in/out scales the whole creature; s is the volume-keeping squash and would flatten it
+  root.scale.setScalar(sc.k ?? 1);
+  root.rotation.set(-cur.gy * 0.25 + sc.rx, sc.ry, Math.sin(t * 0.9) * 0.04 + cur.gx * 0.15 + sc.rz);
+  if (dt > 0) vel.copy(root.position).sub(prev).divideScalar(dt);
+  prev.copy(root.position);
+  S.uGravity.value.set(-vel.x * 0.15, -(0.2 + C.shag * 0.5) - vel.y * 0.15, 0);
+
+  controls.update();
+  renderer.render(scene, camera);
+};
+if (CAPTURE) window.__frame = loopFn; else renderer.setAnimationLoop(loopFn);</script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import manifest from '../mnemo-plugin.json';
+import { SCENARIO_PRESETS } from '@mascot-engine';
 import { mascotStudioAgentHandlers, type StudioDoor, type StudioStateSnapshot } from './agentActions';
+import { builtinChubis, createFurCharacter, type Character } from './model/characters';
 
 interface Declared {
   id: string;
@@ -13,35 +15,38 @@ interface Declared {
 const declared: Declared[] = (manifest as { agentActions?: Declared[] }).agentActions ?? [];
 const guide: unknown = (manifest as { agentGuide?: unknown }).agentGuide;
 
-function createDoor(): StudioDoor {
-  let snap: StudioStateSnapshot = {
-    mascot: 'bip',
-    style: 'cartoon',
-    expression: 'happy',
-    prop: 'none',
-    theme: 'kawaii',
-    entrance: 'pop',
-    signText: 'LOCAL',
-    stickerOutline: true,
-    flipX: false,
-    autoTalk: false,
-    favorites: ['this-is-fine'],
-  };
-  return {
-    getState: () => snap,
-    configure: vi.fn((patch) => {
-      snap = { ...snap, ...patch };
-      return snap;
+function createDoor() {
+  let cast: Character[] = builtinChubis();
+  const snapshot = (): StudioStateSnapshot => ({
+    view: 'deck',
+    selected: cast[0].id,
+    characters: cast.map((c) => ({ id: c.id, name: c.name, family: c.family, engine: c.engine, lines: c.lines.length, favMoods: c.favMoods })),
+    montage: { title: 'Rocket', playing: false, time: 0, duration: 8, loadedVoices: 0, totalCaptioned: 4 },
+  });
+  const door: StudioDoor = {
+    getState: snapshot,
+    createCharacter: vi.fn((name, render, shape, color) => {
+      const c = createFurCharacter(name, render, shape, color);
+      cast = [...cast, c];
+      return c;
     }),
-    exportAsset: vi.fn(async (format, size) => ({ saved: `C:/Apps/MascotStudio/bip.${format}` + (size ? '' : '') })),
-    toggleFavorite: vi.fn(async (id, on) => {
-      snap = { ...snap, favorites: on ? [...new Set([...snap.favorites, id])] : snap.favorites.filter((x) => x !== id) };
-      return snap.favorites;
+    configureCharacter: vi.fn((id, patch) => {
+      const c = cast.find((x) => x.id === id)!;
+      return { ...c, name: patch.name ?? c.name };
     }),
-    loadScenario: vi.fn((scenarioId) => ({ scenarioId, title: 'Episode', tracks: 3, duration: 11.4 })),
-    setVoiceProfile: vi.fn((p) => p),
-    generateVoices: vi.fn(async () => ({ generated: 9 })),
+    setVoice: vi.fn((id, v) => {
+      const c = cast.find((x) => x.id === id)!;
+      return { ...c, voice: { ...c.voice, ...v } };
+    }),
+    addLine: vi.fn((id, text, cat, lang) => {
+      const c = cast.find((x) => x.id === id)!;
+      return { ...c, lines: [...c.lines, { id: 'n', text, cat, lang }] };
+    }),
+    loadScenario: vi.fn((scenarioId) => ({ scenarioId, title: 'Rocket', tracks: 3, duration: 8 })),
+    openView: vi.fn(),
+    generateVoices: vi.fn(async () => ({ generated: 4 })),
   };
+  return door;
 }
 
 describe('MascotStudio manifest and agentActions parity', () => {
@@ -71,21 +76,42 @@ describe('MascotStudio manifest and agentActions parity', () => {
     expect(guideText.length).toBeGreaterThan(0);
     expect(guideText.length).toBeLessThanOrEqual(1500);
   });
+});
 
-  it('rejects unknown mascot or preset values cleanly', async () => {
-    const handlers = mascotStudioAgentHandlers(createDoor());
-    await expect(Promise.resolve(handlers.configure!({ mascot: 'unknown-hero' }))).rejects.toThrow(/Invalid mascot/);
-    await expect(Promise.resolve(handlers.configure!({ preset: 'nope' }))).rejects.toThrow(/Unknown preset/);
-    await expect(Promise.resolve(handlers.toggleFavorite!({ presetId: 'nope', favorite: true }))).rejects.toThrow(/Unknown presetId/);
+describe('MascotStudio agent handlers', () => {
+  it('rejects unknown characters and invalid ids before touching the door', async () => {
+    const door = createDoor();
+    const h = mascotStudioAgentHandlers(door);
+    await expect(Promise.resolve(h.configureCharacter!({ id: 'nobody' }))).rejects.toThrow(/Unknown character/);
+    await expect(Promise.resolve(h.configureCharacter!({ id: 'chubi', shape: 'cube' }))).rejects.toThrow(/Invalid shape/);
+    await expect(Promise.resolve(h.configureCharacter!({ id: 'chubi', color: 'red' }))).rejects.toThrow(/#a1b2c3/);
+    await expect(Promise.resolve(h.createCharacter!({ render: 'oil' }))).rejects.toThrow(/Invalid render/);
+    await expect(Promise.resolve(h.setVoice!({ id: 'chubi', speed: 3 }))).rejects.toThrow(/speed/);
+    // A cloud engine costs money: never through this write action
+    await expect(Promise.resolve(h.setVoice!({ id: 'chubi', engine: 'elevenlabs' }))).rejects.toThrow(/Invalid engine/);
+    expect(door.setVoice).not.toHaveBeenCalled();
+    await expect(Promise.resolve(h.addLine!({ id: 'chubi', text: '' }))).rejects.toThrow(/text is required/);
+    expect(door.configureCharacter).not.toHaveBeenCalled();
+    expect(door.createCharacter).not.toHaveBeenCalled();
   });
 
-  it('configures valid mascot state and exports via the same door', async () => {
+  it('creates a creature and gives it a line', async () => {
     const door = createDoor();
-    const handlers = mascotStudioAgentHandlers(door);
-    const res = await handlers.configure!({ mascot: 'krab', style: 'cli-block', expression: 'panicked', prop: 'laptopFire' });
-    expect((res as { state: StudioStateSnapshot }).state.mascot).toBe('krab');
-    const exp = await handlers.exportAsset!({ format: 'png', size: 1024 });
-    expect(door.exportAsset).toHaveBeenCalledWith('png', 1024);
-    expect(exp).toEqual({ saved: 'C:/Apps/MascotStudio/bip.png' });
+    const h = mascotStudioAgentHandlers(door);
+    const made = (await h.createCharacter!({ name: 'Pompon', render: 'argile', shape: 'oeuf', color: '#9b7bff' })) as { id: string };
+    expect(door.createCharacter).toHaveBeenCalledWith('Pompon', 'argile', 'oeuf', '#9b7bff');
+    const res = await h.addLine!({ id: made.id, text: 'Coucou !', category: 'hello', lang: 'fr' });
+    expect(res).toEqual({ lines: 1 });
+  });
+
+  it('loads only a bundled scenario, then passes voices through to the montage screen', async () => {
+    const door = createDoor();
+    const h = mascotStudioAgentHandlers(door);
+    await expect(Promise.resolve(h.loadScenario!({}))).rejects.toThrow(/scenarioId is required/);
+    await expect(Promise.resolve(h.loadScenario!({ scenarioId: 'no-such-scenario' }))).rejects.toThrow(/Invalid scenarioId/);
+    expect(door.loadScenario).not.toHaveBeenCalled();
+    const id = SCENARIO_PRESETS[0]!.id;
+    expect(await h.loadScenario!({ scenarioId: id })).toMatchObject({ scenarioId: id });
+    expect(await h.generateVoices!({})).toEqual({ generated: 4 });
   });
 });

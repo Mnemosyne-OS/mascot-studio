@@ -364,6 +364,8 @@ function drawAnimatedMotionFrame(
 interface TimelineAssetDrawerProps {
   t: (key: Key, vars?: Record<string, string | number>) => string;
   selectedBeat: ScenarioBeat;
+  /** The person's fur creatures, first in the cast strip (`id` is the clip's `cast:<id>`). */
+  castChoices?: ReadonlyArray<{ id: string; name: string; thumb?: string }>;
   selectedStagePropId?: string | null;
   activeMusicId: string;
   onSelectBeatMascot: (mascotId: string) => void;
@@ -378,6 +380,7 @@ interface TimelineAssetDrawerProps {
 export function TimelineAssetDrawer({
   t,
   selectedBeat,
+  castChoices = [],
   selectedStagePropId,
   activeMusicId,
   onSelectBeatMascot,
@@ -508,6 +511,20 @@ export function TimelineAssetDrawer({
         <div className="ms-nle-drawer-body">
           {cat === 'cast' && (
             <div className="ms-drawer-strip">
+              {castChoices.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`ms-drawer-card${selectedBeat.mascot === c.id ? ' chosen' : ''}`}
+                  draggable
+                  onDragStart={startDrag({ kind: 'mascot', mascot: c.id })}
+                  onDragEnd={() => onDragPayloadStart(null)}
+                  onClick={() => onSelectBeatMascot(c.id)}
+                >
+                  {c.thumb && <img src={c.thumb} alt="" width={24} height={24} style={{ pointerEvents: 'none' }} aria-hidden="true" />}
+                  <span>{c.name}</span>
+                </button>
+              ))}
               {MASCOTS.map((m) => {
                 const url = renderMascotMiniDataUrl(m.id);
                 const active = selectedBeat.mascot === m.id;
@@ -611,7 +628,7 @@ export function TimelineAssetDrawer({
                 <canvas ref={bigCanvasRef} width={116} height={116} aria-hidden="true" />
                 <div className="ms-motion-big-meta">
                   <span className="ms-muted" style={{ fontSize: 10 }}>
-                    {(MASCOTS.find((m) => m.id === selectedBeat.mascot)?.name ?? selectedBeat.mascot)} · {t('tl.motionPreview')}
+                    {castChoices.find((c) => c.id === selectedBeat.mascot)?.name ?? MASCOTS.find((m) => m.id === selectedBeat.mascot)?.name ?? selectedBeat.mascot} · {t('tl.motionPreview')}
                   </span>
                   <span className="ms-motion-big-title">{t(inspectedPreset.labelKey)}</span>
                   <button

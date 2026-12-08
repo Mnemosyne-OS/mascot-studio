@@ -1,28 +1,28 @@
 {
   "name": "@mnemosyne-plugins/mascot-studio",
   "displayName": "MascotStudio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "category": "Creative",
   "icon": "icon.svg",
   "vendor": "Mnemosyne Labs",
   "license": "MIT",
-  "description": "17 animated kawaii and terminal CLI-block mascots for YouTube videos and visual storytelling. Combine 7 visual styles, 16 expressions, 14 funny props, lip-sync with voice audio, and export transparent PNG stickers, vector SVGs, WebM alpha clips, or scene-yt.js snippets.",
+  "description": "An animation studio for your characters: a deck of Chubis (fur creatures), kawaii and terminal mascots, each with its own voice, key expressions, favourite animations and stock lines. Write a dialogue, generate the voices, put up to three characters over a decor or your own video, and export a social-media video (9:16, 1:1, 4:5, 16:9).",
   "descriptionI18n": {
-    "en": "17 animated kawaii and terminal CLI-block mascots for YouTube videos and visual storytelling. Combine 7 visual styles, 16 expressions, 14 funny props, lip-sync with voice audio, and export transparent PNG stickers, vector SVGs, WebM alpha clips, or scene-yt.js snippets.",
-    "fr": "17 mascottes animées kawaii et Terminal CLI-Block pour vos vidéos YouTube et explications visuelles. Combinez 7 styles visuels, 16 expressions, 14 accessoires et gags, testez la synchro lèvres sur votre voix et exportez en PNG transparent, SVG vectoriel, WebM Alpha ou snippet scene-yt.js.",
-    "es": "17 mascotas animadas kawaii y Terminal CLI-Block para tus videos de YouTube e ilustraciones. Combina 7 estilos visuales, 16 expresiones, 14 accesorios graciosos, sincroniza labios con voz y exporta en PNG transparente, SVG vectorial, WebM Alpha o código scene-yt.js."
+    "en": "An animation studio for your characters: a deck of Chubis (fur creatures), kawaii and terminal mascots, each with its own voice, key expressions, favourite animations and stock lines. Write a dialogue, generate the voices, put up to three characters over a decor or your own video, and export a social-media video (9:16, 1:1, 4:5, 16:9).",
+    "fr": "Un studio d'animation pour vos personnages : un deck de Chubis en fourrure, de mascottes kawaii et terminal, chacune avec sa voix, ses expressions clés, ses animations favorites et ses répliques types. Écrivez un dialogue, générez les voix, posez jusqu'à trois personnages sur un décor ou votre propre vidéo, et exportez une vidéo pour les réseaux (9:16, 1:1, 4:5, 16:9).",
+    "es": "Un estudio de animación para tus personajes: un mazo de Chubis de pelo, mascotas kawaii y de terminal, cada uno con su voz, sus expresiones clave, sus animaciones favoritas y sus frases tipo. Escribe un diálogo, genera las voces, pon hasta tres personajes sobre un decorado o tu propio vídeo y exporta un vídeo para redes (9:16, 1:1, 4:5, 16:9)."
   },
   "keywords": [
     "mascots",
-    "kawaii",
-    "youtube",
-    "stickers",
+    "characters",
     "animation",
-    "svg",
-    "png",
-    "webm",
-    "cli",
-    "avatar"
+    "video",
+    "montage",
+    "voice",
+    "kawaii",
+    "fur",
+    "shorts",
+    "tiktok"
   ],
   "permissions": [
     "dialog:open",
@@ -31,146 +31,133 @@
   "agentActions": [
     {
       "id": "getState",
-      "summary": "Read the active mascot configuration, view mode, and saved favourite preset IDs",
+      "summary": "Read the open screen, every character of the deck (id, name, family, engine, lines, key moods) and the montage (format, cast, lines, length, video, waiting proposal)",
       "effect": "read"
     },
     {
       "id": "listCatalog",
-      "summary": "List available mascots, visual styles, expressions, props, colour themes, and ready-made YouTube presets",
+      "summary": "List valid ids: fur renders, shapes, eyes, mouths, ears, accessories, costumes, moods, scenarios, moves; vector mascots, styles, themes; line kinds; video formats; decors; the script syntax",
       "effect": "read"
     },
     {
-      "id": "configure",
-      "summary": "Configure the mascot on stage (or load a preset) with mascot, style, expression, prop, theme, signText, stickerOutline, flipX, autoTalk, or preset",
+      "id": "createCharacter",
+      "summary": "Create a new chubi fur creature in the deck",
       "effect": "write",
       "params": {
-        "preset": {
+        "name": {
           "type": "string",
-          "description": "Optional preset id from listCatalog",
-          "maxLength": 80
-        },
-        "mascot": {
-          "type": "string",
-          "description": "Mascot id (bip, mnemo, krab, neko, ...)",
+          "description": "Name shown in the deck and used in scripts",
           "maxLength": 40
         },
-        "style": {
+        "render": {
           "type": "string",
-          "description": "Visual style id (cartoon, cli-block, flat, plush, sketch, pixel, manga)",
+          "description": "Fur render id (fourrure, cartoon, argile, holo, croquis, pixel)",
           "maxLength": 40
         },
-        "expression": {
+        "shape": {
           "type": "string",
-          "description": "Expression id (happy, shocked, panicked, eureka, ...)",
+          "description": "Body shape id (boule, oeuf, poire, ...)",
           "maxLength": 40
         },
-        "prop": {
+        "color": {
           "type": "string",
-          "description": "Prop or gag id (none, laptopFire, coffee, sign, bulb, ...)",
-          "maxLength": 40
-        },
-        "theme": {
-          "type": "string",
-          "description": "Colour theme id (kawaii, violet, paper, neon)",
-          "maxLength": 40
-        },
-        "entrance": {
-          "type": "string",
-          "description": "Entrance animation id (none, pop, slideUp, slideLeft, slideRight, drop)",
-          "maxLength": 40
-        },
-        "signText": {
-          "type": "string",
-          "description": "Text shown on the held signboard when prop is sign",
-          "maxLength": 14
-        },
-        "stickerOutline": {
-          "type": "boolean",
-          "description": "Enable white die-cut sticker border"
-        },
-        "flipX": {
-          "type": "boolean",
-          "description": "Mirror horizontally"
-        },
-        "autoTalk": {
-          "type": "boolean",
-          "description": "Animate mouth speech cadence"
+          "description": "Fur colour as #rrggbb",
+          "maxLength": 7
         }
       }
     },
     {
-      "id": "exportAsset",
-      "summary": "Export the current mascot pose as a transparent PNG or SVG into the MascotStudio app folder",
+      "id": "configureCharacter",
+      "summary": "Change a character's look: name, and for fur creatures render, shape, colour, eyes, mouth, ears, accessory, costume, night light; for vector ones style and theme",
       "effect": "write",
       "params": {
-        "format": {
+        "id": {
           "type": "string",
-          "description": "Export format: png or svg",
-          "enum": [
-            "png",
-            "svg"
-          ]
-        },
-        "size": {
-          "type": "number",
-          "description": "Square pixel size for PNG export (512, 1024, or 2048)",
-          "minimum": 256,
-          "maximum": 2048
-        }
-      },
-      "required": [
-        "format"
-      ]
-    },
-    {
-      "id": "toggleFavorite",
-      "summary": "Add or remove a preset id from durable favourites",
-      "effect": "write",
-      "params": {
-        "presetId": {
-          "type": "string",
-          "description": "Preset id to star or unstar",
+          "description": "Character id from getState",
           "maxLength": 80
         },
-        "favorite": {
-          "type": "boolean",
-          "description": "True to keep in favourites, false to remove"
-        }
-      },
-      "required": [
-        "presetId",
-        "favorite"
-      ]
-    },
-    {
-      "id": "loadScenario",
-      "summary": "Switch to Timeline view and load a ready multi-track cartoon scenario by id (e.g. mini-cartoon-rocket)",
-      "effect": "write",
-      "params": {
-        "scenarioId": {
+        "name": {
           "type": "string",
-          "description": "Scenario preset id from listCatalog",
-          "maxLength": 80
-        }
-      },
-      "required": [
-        "scenarioId"
-      ]
-    },
-    {
-      "id": "setVoiceProfile",
-      "summary": "Assign a persistent local voice engine, language/Piper voice, or Qwen3 clone to a mascot character",
-      "effect": "write",
-      "params": {
-        "mascot": {
-          "type": "string",
-          "description": "Mascot id (krab, neko, bip, ...)",
+          "description": "New name",
           "maxLength": 40
+        },
+        "render": {
+          "type": "string",
+          "description": "Fur render id",
+          "maxLength": 40
+        },
+        "shape": {
+          "type": "string",
+          "description": "Fur shape id",
+          "maxLength": 40
+        },
+        "color": {
+          "type": "string",
+          "description": "Fur colour #rrggbb",
+          "maxLength": 7
+        },
+        "eyes": {
+          "type": "string",
+          "description": "Eye style id",
+          "maxLength": 40
+        },
+        "mouth": {
+          "type": "string",
+          "description": "Mouth id",
+          "maxLength": 40
+        },
+        "ears": {
+          "type": "string",
+          "description": "Ears id",
+          "maxLength": 40
+        },
+        "accessory": {
+          "type": "string",
+          "description": "Accessory id",
+          "maxLength": 40
+        },
+        "costume": {
+          "type": "string",
+          "description": "Costume id",
+          "maxLength": 40
+        },
+        "night": {
+          "type": "boolean",
+          "description": "Night lighting for a fur creature"
+        },
+        "style": {
+          "type": "string",
+          "description": "Vector style id",
+          "maxLength": 40
+        },
+        "theme": {
+          "type": "string",
+          "description": "Vector colour theme id",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    {
+      "id": "setVoice",
+      "summary": "Set a character's voice: local TTS engine, language or Piper voice, a named clone from the voice library, speed",
+      "effect": "write",
+      "params": {
+        "id": {
+          "type": "string",
+          "description": "Character id",
+          "maxLength": 80
         },
         "engine": {
           "type": "string",
-          "description": "Local TTS engine (qwen3, chatterbox, piper)",
-          "maxLength": 30
+          "description": "Local TTS engine",
+          "enum": [
+            "qwen3",
+            "chatterbox",
+            "piper"
+          ]
         },
         "voice": {
           "type": "string",
@@ -179,24 +166,106 @@
         },
         "clone": {
           "type": "string",
-          "description": "Named clone in Mnemosyne OS voice library (for qwen3)",
+          "description": "Named clone in the Mnemosyne OS voice library (qwen3 only); empty clears it",
+          "maxLength": 80
+        },
+        "speed": {
+          "type": "number",
+          "description": "Speech speed",
+          "minimum": 0.7,
+          "maximum": 1.4
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    {
+      "id": "addLine",
+      "summary": "Add a stock line to a character (hello, react, bye or other)",
+      "effect": "write",
+      "params": {
+        "id": {
+          "type": "string",
+          "description": "Character id",
+          "maxLength": 80
+        },
+        "text": {
+          "type": "string",
+          "description": "The line",
+          "maxLength": 280
+        },
+        "category": {
+          "type": "string",
+          "description": "Line kind",
+          "enum": [
+            "hello",
+            "react",
+            "bye",
+            "other"
+          ]
+        },
+        "lang": {
+          "type": "string",
+          "description": "Language code of the line",
+          "maxLength": 8
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ]
+    },
+    {
+      "id": "loadScenario",
+      "summary": "Open the montage and load a ready multi-track scenario by id (listCatalog gives the ids)",
+      "effect": "write",
+      "params": {
+        "scenarioId": {
+          "type": "string",
+          "description": "Scenario id from listCatalog",
           "maxLength": 80
         }
       },
       "required": [
-        "mascot"
+        "scenarioId"
+      ]
+    },
+    {
+      "id": "openView",
+      "summary": "Show the deck, a character's dashboard, or the montage",
+      "effect": "write",
+      "params": {
+        "view": {
+          "type": "string",
+          "description": "Screen to show",
+          "enum": [
+            "deck",
+            "character",
+            "montage"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "Character id for the character screen",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "view"
       ]
     },
     {
       "id": "generateVoices",
-      "summary": "Synthesize local dialogue audio and lip-sync envelopes for all captioned clips in the active scenario",
+      "summary": "Generate the voice of every captioned clip of the montage, with each character's voice profile",
       "effect": "write"
     }
   ],
   "agentGuide": [
-    "Call listCatalog first to see valid mascot, style, expression, prop, preset, and scenario ids.",
-    "For scenarios, call setVoiceProfile per character, loadScenario, and generateVoices."
+    "Call getState and listCatalog first: character ids, names and valid ids come from there.",
+    "For a video: loadScenario, then generateVoices. Exporting the video is the person's click."
   ],
+  "repository": "https://github.com/Mnemosyne-OS/mascot-studio",
   "updateStrategy": "git",
   "entrypoints": {
     "renderer": "index.html"
