@@ -6,11 +6,11 @@
   "icon": "icon.svg",
   "vendor": "Mnemosyne Labs",
   "license": "MIT",
-  "description": "An animation studio for your characters: a deck of Chubis (fur creatures), kawaii and terminal mascots, each with its own voice, key expressions, favourite animations and stock lines. Write a dialogue, generate the voices, put up to three characters over a decor or your own video, and export a social-media video (9:16, 1:1, 4:5, 16:9).",
+  "description": "An animation studio for your characters: a deck of Chubis (fur creatures), kawaii and terminal mascots, each with its own voice, key expressions, favourite animations and stock lines. Put them on a multi-track timeline over a decor or your own video, generate their voices, and export a video for social networks (16:9, 9:16, 1:1).",
   "descriptionI18n": {
-    "en": "An animation studio for your characters: a deck of Chubis (fur creatures), kawaii and terminal mascots, each with its own voice, key expressions, favourite animations and stock lines. Write a dialogue, generate the voices, put up to three characters over a decor or your own video, and export a social-media video (9:16, 1:1, 4:5, 16:9).",
-    "fr": "Un studio d'animation pour vos personnages : un deck de Chubis en fourrure, de mascottes kawaii et terminal, chacune avec sa voix, ses expressions clés, ses animations favorites et ses répliques types. Écrivez un dialogue, générez les voix, posez jusqu'à trois personnages sur un décor ou votre propre vidéo, et exportez une vidéo pour les réseaux (9:16, 1:1, 4:5, 16:9).",
-    "es": "Un estudio de animación para tus personajes: un mazo de Chubis de pelo, mascotas kawaii y de terminal, cada uno con su voz, sus expresiones clave, sus animaciones favoritas y sus frases tipo. Escribe un diálogo, genera las voces, pon hasta tres personajes sobre un decorado o tu propio vídeo y exporta un vídeo para redes (9:16, 1:1, 4:5, 16:9)."
+    "en": "An animation studio for your characters: a deck of Chubis (fur creatures), kawaii and terminal mascots, each with its own voice, key expressions, favourite animations and stock lines. Put them on a multi-track timeline over a decor or your own video, generate their voices, and export a video for social networks (16:9, 9:16, 1:1).",
+    "fr": "Un studio d'animation pour vos personnages : un deck de Chubis en fourrure, de mascottes kawaii et terminal, chacune avec sa voix, ses expressions clés, ses animations favorites et ses répliques types. Posez-les sur une timeline multipiste, sur un décor ou votre propre vidéo, générez leurs voix et exportez une vidéo pour les réseaux (16:9, 9:16, 1:1).",
+    "es": "Un estudio de animación para tus personajes: un mazo de Chubis de pelo, mascotas kawaii y de terminal, cada uno con su voz, sus expresiones clave, sus animaciones favoritas y sus frases tipo. Colócalos en una línea de tiempo multipista sobre un decorado o tu propio vídeo, genera sus voces y exporta un vídeo para redes (16:9, 9:16, 1:1)."
   },
   "keywords": [
     "mascots",

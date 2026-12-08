@@ -31,16 +31,15 @@ An animation studio for your characters, and the short videos they star in. A
 - **Voices.** Each character speaks with a voice engine of Mnemosyne OS
   (Qwen3-TTS, Chatterbox or Piper), a cloned voice from your library, or a voice
   you describe in words.
-- **Montage.** Choose a format (9:16, 1:1, 4:5, 16:9) and up to three
-  characters, write the dialogue as `Name (mood): text`, generate the voices,
-  and put the characters over a decor or a video you import. Subtitles included.
+- **Montage.** A multi-track timeline in 16:9, 9:16 or 1:1: a track per
+  character, a line of dialogue per beat in a speech bubble, sound effects and
+  music, over a decor or a video you import. The voices are generated in one go.
   Keep as many montages as you like. Deleting one, after you confirm, also
   clears the voices only it used.
-- **Export** the montage as an MP4 (WebM where MP4 recording is not available).
-  The video is recorded in real time.
+- **Export** the montage as a WebM video, recorded in real time.
 - **Agent actions.** An agent working in Mnemosyne OS (in your IDE, for
   example) can read the deck, create and dress characters, give them lines and a
-  voice, and propose a base cut. You apply or refuse the proposal.
+  voice, open a ready-made scenario and generate its voices.
 
 ## Install
 
