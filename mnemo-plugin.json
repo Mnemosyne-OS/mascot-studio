@@ -1,7 +1,7 @@
 {
   "name": "@mnemosyne-plugins/mascot-studio",
   "displayName": "MascotStudio",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "category": "Creative",
   "icon": "icon.svg",
   "vendor": "Mnemosyne Labs",

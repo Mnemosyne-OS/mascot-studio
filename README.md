@@ -12,7 +12,7 @@ An animation studio for your characters, and the short videos they star in. A
 [Mnemosyne OS](https://github.com/Mnemosyne-OS/Mnemosyne-Neural-OS) cartridge.
 
 > [!WARNING]
-> **MascotStudio is in beta (0.2.0).** It was built and tested on Windows, in a
+> **MascotStudio is in beta (0.2.1).** It was built and tested on Windows, in a
 > Chromium browser outside Mnemosyne OS: voices need the app and were not tested
 > there yet. If something looks wrong, please open an issue.
 
