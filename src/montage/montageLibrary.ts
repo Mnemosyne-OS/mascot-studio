@@ -48,7 +48,8 @@ export function scenarioOf(entry: MontageEntry | undefined, presets: readonly Pr
 }
 
 /**
- * Completes a library: offers each bundled scenario not seen yet, brings in the montage of the
+ * Completes a library: offers each bundled scenario not seen yet, drops an untouched one the
+ * studio no longer ships (an edited one keeps its own copy), brings in the montage of the
  * one-montage era on the first read, and always leaves a valid current entry.
  */
 export function seedLibrary(stored: MontageLibrary | null, legacy: ScenarioTimeline | null, presets: readonly Preset[], blankTitle: string): MontageLibrary {
@@ -59,6 +60,8 @@ export function seedLibrary(stored: MontageLibrary | null, legacy: ScenarioTimel
     lib.seeded.push(key);
     lib.items.push({ id: `preset:${key}`, presetId: key, updatedAt: 0 });
   }
+  const shipped = new Set(presets.map(presetKey));
+  lib.items = lib.items.filter((m) => m.scenario || !m.presetId || shipped.has(m.presetId));
   if (!stored && legacy) {
     // A montage cloned from a bundled scenario carries its id as the prefix of every clip id
     const firstClip = normalizeTimeline(legacy).tracks[0]?.clips[0]?.id ?? '';

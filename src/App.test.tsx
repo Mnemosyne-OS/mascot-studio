@@ -153,11 +153,11 @@ describe('MascotStudio App', () => {
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(rows()).toHaveLength(count);
-    // Confirmed: gone, the next montage is open, and it stays gone after a reopening
+    // Confirmed: gone (the last one leaves an empty montage open), and it stays gone after a reopening
     fireEvent.click(screen.getByRole('button', { name: `Delete ${first}` }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(rows()).toHaveLength(count - 1));
-    expect(rows()).not.toContain(first);
+    await waitFor(() => expect(rows()).not.toContain(first));
+    expect(rows()).toEqual(['New montage']);
     expect(document.querySelector('.ms-montage-row.chosen span')?.textContent).toBe(rows()[0]);
     unmount();
     render(<App />);
@@ -170,14 +170,17 @@ describe('MascotStudio App', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Montage/ }));
     const title = () => document.querySelector('.ms-montage-row.chosen span')?.textContent;
     const beats = () => screen.getByRole('heading', { name: 'Scenario beats' }).parentElement!.querySelector('.ms-mono')!.textContent;
+    // One scenario ships: a second montage to go back and forth with
+    fireEvent.click(screen.getByRole('button', { name: 'New montage' }));
+    fireEvent.click(document.querySelectorAll<HTMLElement>('.ms-montage-row .ms-preset-btn')[1]!);
     const firstTitle = title();
     const before = Number(beats());
     fireEvent.click(screen.getByRole('button', { name: /New beat/ }));
     expect(Number(beats())).toBe(before + 1);
     const montageButtons = () => document.querySelectorAll<HTMLElement>('.ms-montage-row .ms-preset-btn');
-    fireEvent.click(montageButtons()[1]!);
-    expect(title()).not.toBe(firstTitle);
     fireEvent.click(montageButtons()[0]!);
+    expect(title()).not.toBe(firstTitle);
+    fireEvent.click(montageButtons()[1]!);
     // Reopened with the beat added before
     expect(title()).toBe(firstTitle);
     expect(Number(beats())).toBe(before + 1);

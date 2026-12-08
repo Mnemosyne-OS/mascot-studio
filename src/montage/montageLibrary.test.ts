@@ -22,6 +22,16 @@ describe('the montage list', () => {
     expect(again.items.map((m) => m.presetId)).toEqual(['b', 'c']);
   });
 
+  it('drops an untouched scenario the studio no longer ships, keeps an edited one', () => {
+    const lib = seedLibrary(null, null, PRESETS, 'New');
+    const edited = withCurrentScenario(lib, { ...scenarioOf(lib.items[0], PRESETS), title: 'Mine' });
+    const onlyB = [PRESETS[1]!];
+    expect(seedLibrary(lib, null, onlyB, 'New').items.map((m) => m.id)).toEqual(['preset:b']);
+    const kept = seedLibrary(edited, null, onlyB, 'New');
+    expect(kept.items.map((m) => m.id)).toEqual(['preset:a', 'preset:b']);
+    expect(scenarioOf(kept.items[0], onlyB).title).toBe('Mine');
+  });
+
   it('brings in the montage of the one-montage era as the entry of its bundled scenario', () => {
     const edited = { ...scenarioOf({ id: 'x', presetId: 'b', updatedAt: 0 }, PRESETS), title: 'Mine' };
     const lib = seedLibrary(null, edited, PRESETS, 'New');
