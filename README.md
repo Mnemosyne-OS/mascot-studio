@@ -22,6 +22,8 @@ An animation studio for your characters, and the short videos they star in. A
 
 ![The montage: a stage, palettes and a multi-track timeline](docs/screenshots/03-montage.png)
 
+![The mixer: voices, effects and music levels](docs/screenshots/04-mixer.png)
+
 ## What it does
 
 - **A deck of characters.** The Chubis, fur creatures, come first (Chubi, One,
