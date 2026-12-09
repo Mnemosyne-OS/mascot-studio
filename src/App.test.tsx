@@ -563,11 +563,11 @@ describe('MascotStudio App', () => {
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(rows()).toHaveLength(count);
-    // Confirmed: gone (the last one leaves an empty montage open), and it stays gone after a reopening
+    // Confirmed: gone (the studio's film stays, and opens), and it stays gone after a reopening
     fireEvent.click(screen.getByRole('button', { name: `Delete ${first}` }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(rows()).not.toContain(first));
-    expect(rows()).toEqual(['New montage']);
+    expect(rows()).toEqual(['⚡ MascotStudio in 30 seconds']);
     expect(document.querySelector('.ms-dash-card.chosen .ms-dash-title')?.textContent).toBe(rows()[0]);
     unmount();
     render(<App />);
@@ -642,6 +642,40 @@ describe('MascotStudio App', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("keeps an imported film's word on the human cursor, and lets the person change it in the Clip palette", async () => {
+    await renderWithFilm({
+      version: 2,
+      title: 'En espanol',
+      loop: false,
+      tracks: [{ id: 'v1', clips: [{ id: 'a1', start: 0, duration: 4, mascot: 'bip' }] }],
+      stageClips: [
+        { id: 'cursor', prop: 'humanCursor', start: 0, duration: 2, word: 'HUMANO' },
+        { id: 'laptop', prop: 'mac', start: 2, duration: 2 },
+      ],
+    });
+    const stored = () => {
+      const lib = JSON.parse(window.localStorage.getItem('mascot-studio.montages.v1') ?? '{"items":[]}') as {
+        items: Array<{ scenario?: { title: string; stageClips?: Array<Record<string, unknown>> } }>;
+      };
+      return new Map((lib.items.find((m) => m.scenario?.title === 'En espanol')?.scenario?.stageClips ?? []).map((c) => [c.id, c]));
+    };
+    await waitFor(() => expect(stored().get('cursor')).toMatchObject({ prop: 'humanCursor', word: 'HUMANO' }));
+    const objects = () => [...document.querySelectorAll<HTMLElement>('.ms-nle-obj-clip')];
+    const clip = palette('Clip');
+    // An object without a word has no field
+    selectClip(objects()[1]!);
+    expect(clip.queryByRole('textbox', { name: 'Word on the object' })).not.toBeInTheDocument();
+    selectClip(objects()[0]!);
+    const field = clip.getByRole('textbox', { name: 'Word on the object' });
+    expect(field).toHaveValue('HUMANO');
+    expect(field).toHaveAttribute('placeholder', 'HUMAIN');
+    fireEvent.change(field, { target: { value: 'HUMAN' } });
+    await waitFor(() => expect(stored().get('cursor')).toMatchObject({ word: 'HUMAN' }));
+    // An empty field gives the object its default word back
+    fireEvent.change(field, { target: { value: '' } });
+    await waitFor(() => expect(stored().get('cursor')).not.toHaveProperty('word'));
   });
 
   it('writes on a fur clip, from the Position palette, the gesture, entrance and exit an imported film carries', async () => {

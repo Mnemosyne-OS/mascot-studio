@@ -199,6 +199,35 @@ export function builtinChubis(): Character[] {
       lines: [line('Bonjour, je suis Chuba !', 'fr', 'hello')],
       voice: { engine: 'qwen3', voice: 'fr', desc: 'voix chaleureuse' },
     },
+    // The cast of the bundled film "MascotStudio in 30 seconds" (montage/films): their ids are the
+    // ones its tracks name, so a person who made them in the app keeps a single copy
+    {
+      ...base,
+      id: 'c-mxeb8251-p-6a',
+      name: 'Zouzou',
+      fur: {"shape": "triangle", "fur": "#d46a2a", "render": "fourrure", "len": 0.35, "night": 1},
+      favMoods: ['joie'],
+      lines: [],
+      voice: { engine: 'qwen3', voice: 'fr' },
+    },
+    {
+      ...base,
+      id: 'c-mxebeksl-1h-z4',
+      name: 'Grumi',
+      fur: {"shape": "poire", "fur": "#9b7bff", "render": "fourrure", "len": 0.35, "night": 1, "w": 1, "h": 1.05, "d": 1, "sq": 0, "tp": 0.55, "pt": 0, "eyeStyle": "visiere", "iris": "#2c2c2c", "eye": 0.71, "gap": 0.29, "eyeY": 0.33, "lens": "#3a3a3a", "frame": "#000000", "mouth": "monstre", "ears": "pointues"},
+      favMoods: ['joie'],
+      lines: [],
+      voice: { engine: 'qwen3', voice: 'fr' },
+    },
+    {
+      ...base,
+      id: 'c-mxebffhd-1i-r0',
+      name: 'Mistigri',
+      fur: {"shape": "", "fur": "#5aa9e6", "render": "croquis", "len": 0.35, "night": 1, "eyeStyle": "cartoon", "iris": "#2c2c2c", "w": 0.8163670015864624, "h": 0.9485866439714435, "d": 1, "sq": 0.85, "tp": 0, "pt": 0},
+      favMoods: ['joie'],
+      lines: [],
+      voice: { engine: 'qwen3', voice: 'fr' },
+    },
   ];
 }
 

@@ -37,6 +37,9 @@ describe('mascot-lib names in the person language', () => {
     expect(libName(tOf('es'), 'exp', 'angry', 'Vénère')).toBe('Furioso');
     expect(libName(tOf('en'), 'bg', 'sky', 'Ciel & Collines')).toBe('Sky and hills');
     expect(libName(tOf('en'), 'music', 'none', 'Aucune musique')).toBe('No music');
+    // Under a clip: a fur creature's mood and a vector expression alike
+    expect(libName(tOf('en'), 'face', 'colere')).toBe('Anger');
+    expect(libName(tOf('es'), 'face', 'panicked')).not.toBe('panicked');
   });
 
   it('keeps the library label for a name it does not translate (a music track title)', () => {

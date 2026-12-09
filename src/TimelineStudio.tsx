@@ -5117,7 +5117,7 @@ export default function TimelineStudio({
                           </div>
                           <div className="ms-nle-clip-meta">
                             {hasVoice ? 'TTS · ' : ''}
-                            {libName(t, 'exp', b.expression)} · {b.duration.toFixed(1)}s
+                            {libName(t, 'face', b.expression)} · {b.duration.toFixed(1)}s
                           </div>
                           <span
                             className="ms-nle-trim"

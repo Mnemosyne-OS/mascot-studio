@@ -3,9 +3,21 @@
  * shows their title and lines in the interface's written language (English for a language it does
  * not write), and its characters speak that language. An untouched bundled scenario is read through
  * this each time, so it follows a change of language; one the person edited keeps its own copy.
+ * The studio adds its own film, "MascotStudio in 30 seconds", written once per language (films/),
+ * after the library's scenarios.
  */
 import { SCENARIO_PRESETS, type ScenarioTimeline } from '@mascot-engine';
 import { translate, type Key, type Lang } from '../i18n/strings';
+import filmEn from './films/mascotstudio-30s.en.json';
+import filmEs from './films/mascotstudio-30s.es.json';
+import filmFr from './films/mascotstudio-30s.fr.json';
+
+export const STUDIO_FILM_ID = 'mascotstudio-30s';
+const FILMS: Record<'en' | 'fr' | 'es', ScenarioTimeline> = {
+  en: filmEn as unknown as ScenarioTimeline,
+  fr: filmFr as unknown as ScenarioTimeline,
+  es: filmEs as unknown as ScenarioTimeline,
+};
 
 /** The language a scenario is written in, before translation. */
 const SOURCE_LANG = 'fr';
@@ -24,7 +36,7 @@ export function writtenLang(lang: Lang): 'en' | 'fr' | 'es' {
 
 export function localizedPresets(lang: Lang, presets: readonly ScenarioTimeline[] = SCENARIO_PRESETS): ScenarioTimeline[] {
   const written = writtenLang(lang);
-  return presets.map((p) => {
+  const translated = presets.map((p) => {
     const text = p.id ? TEXT[p.id] : undefined;
     if (!text) return p;
     return {
@@ -41,4 +53,5 @@ export function localizedPresets(lang: Lang, presets: readonly ScenarioTimeline[
       })),
     };
   });
+  return [...translated, { ...FILMS[written], id: STUDIO_FILM_ID }];
 }

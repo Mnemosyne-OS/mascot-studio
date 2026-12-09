@@ -16,7 +16,6 @@ import {
   MUSIC_TRACK_IDS,
   parseTimelineJson,
   PROP_IDS,
-  SCENARIO_PRESETS,
   STAGE_PROP_IDS,
   STYLE_IDS,
   THEME_IDS,
@@ -42,6 +41,7 @@ import {
   type LineCategory,
 } from './model/characters';
 import { FUR_GESTURES } from './montage/furGestures';
+import { localizedPresets } from './montage/presetText';
 import type { TimelineSnapshot } from './montage/useLegacyTimeline';
 
 export type ViewId = 'deck' | 'character' | 'montage';
@@ -161,7 +161,7 @@ export function mascotStudioAgentHandlers(door: StudioDoor): MnemoAgentHandlers 
       fur: { renders: FUR_RENDERS, shapes: FUR_SHAPES, eyes: FUR_EYES, mouths: FUR_MOUTHS, ears: FUR_EARS, accessories: FUR_ACCS, costumes: FUR_COSTUMES, moods: FUR_MOODS, scenarios: FUR_SCENARIOS, moves: FUR_MOVES },
       vector: { mascots: MASCOT_IDS, styles: STYLE_IDS, themes: THEME_IDS, expressions: EXPRESSION_IDS },
       lineCategories: LINE_CATEGORIES,
-      scenarios: SCENARIO_PRESETS.map((p) => ({ id: p.id, title: p.title })),
+      scenarios: localizedPresets('en').map((p) => ({ id: p.id, title: p.title })),
       // What each field of a film takes (importMontage). The reader keeps an unknown background, fx,
       // prop, entrance, exit, gesture or music id as written, so this is an agent's only way to know
       // one. A clip's prop is what its character holds, a stage clip's prop an object of the set:
@@ -239,7 +239,7 @@ export function mascotStudioAgentHandlers(door: StudioDoor): MnemoAgentHandlers 
     loadScenario: async (raw) => {
       const scenarioId = str(raw, 'scenarioId', 80);
       if (!scenarioId) throw new Error('scenarioId is required. Call listCatalog for the scenarios.');
-      oneOf('scenarioId', scenarioId, SCENARIO_PRESETS.map((p) => String(p.id)));
+      oneOf('scenarioId', scenarioId, localizedPresets('en').map((p) => String(p.id)));
       return door.loadScenario(scenarioId);
     },
     importMontage: async (raw) => door.importMontage(checkFilm(raw)),

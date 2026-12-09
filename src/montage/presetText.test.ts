@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIO_PRESETS } from '@mascot-engine';
-import { localizedPresets } from './presetText';
+import { localizedPresets, STUDIO_FILM_ID } from './presetText';
+import { builtinChubis } from '../model/characters';
 import { renderHook } from '@testing-library/react';
 import { useLegacyTimeline } from './useLegacyTimeline';
 
@@ -37,5 +38,22 @@ describe('bundled scenarios in the person language', () => {
     expect(title()).toBe('🐛 Bug in Prod → Ship!');
     rerender({ lang: 'es' });
     expect(title()).toBe('🐛 Bug en Prod → ¡Ship!');
+  });
+
+  it('ships the studio film, written in the person language, its whole cast shipped', () => {
+    const film = (lang: 'en' | 'fr' | 'es' | 'de') => localizedPresets(lang).find((p) => p.id === STUDIO_FILM_ID)!;
+    expect(film('en').id).toBe(STUDIO_FILM_ID);
+    expect(film('en').title).toBe('⚡ MascotStudio in 30 seconds');
+    expect(film('fr').title).toBe('⚡ MascotStudio en 30 secondes');
+    expect(film('es').title).toBe('⚡ MascotStudio en 30 segundos');
+    expect(film('de').title).toBe(film('en').title);
+    // Each language says its own word on the human cursor
+    const word = (lang: 'en' | 'fr' | 'es') => film(lang).stageClips!.find((s) => s.prop === 'humanCursor')!.word;
+    expect([word('en'), word('fr'), word('es')]).toEqual(['HUMAN', 'HUMAIN', 'HUMANO']);
+    // Every character it casts is one the app ships, so it plays for someone who made none
+    const shipped = new Set(builtinChubis().map((c) => c.id));
+    for (const lang of ['en', 'fr', 'es'] as const) {
+      for (const tr of film(lang).tracks!) for (const c of tr.clips) expect(shipped.has(c.mascot.replace(/^cast:/, ''))).toBe(true);
+    }
   });
 });

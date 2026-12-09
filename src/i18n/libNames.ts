@@ -6,13 +6,15 @@
  */
 import type { Key } from './strings';
 
-export type LibKind = 'bg' | 'fx' | 'style' | 'exp' | 'prop' | 'stage' | 'music' | 'mood' | 'theme' | 'role';
+export type LibKind = 'bg' | 'fx' | 'style' | 'exp' | 'face' | 'prop' | 'stage' | 'music' | 'mood' | 'theme' | 'role';
 
 const PREFIX: Record<LibKind, string> = {
   bg: 'bgName',
   fx: 'fxName',
   style: 'style',
   exp: 'expName',
+  // A clip's mood, a vector expression or a fur creature's (joie, rire…), as the sheet names it
+  face: 'mood',
   prop: 'propName',
   stage: 'stageName',
   music: 'musicName',
