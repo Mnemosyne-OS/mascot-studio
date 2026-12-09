@@ -273,6 +273,20 @@ export const ENTRANCES = [
   { id: 'slideLeft', label: 'Glisse de gauche' },
   { id: 'slideRight', label: 'Glisse de droite' },
   { id: 'drop', label: 'Chute squash' },
+  { id: 'fromBack', label: 'Arrive du fond' },
+  { id: 'spinIn', label: 'Arrive en tournant' },
+];
+
+/** How a character leaves at the end of its clip (the mirror of ENTRANCES). */
+export const EXITS = [
+  { id: 'none', label: 'Reste' },
+  { id: 'pop', label: 'Pop rétréci' },
+  { id: 'slideDown', label: 'Sort par le bas' },
+  { id: 'slideLeft', label: 'Sort à gauche' },
+  { id: 'slideRight', label: 'Sort à droite' },
+  { id: 'rise', label: 'Envol' },
+  { id: 'toBack', label: 'Repart au fond' },
+  { id: 'spinOut', label: 'Part en tournant' },
 ];
 
 export const PRESETS = [
@@ -544,3 +558,4 @@ export const STYLE_IDS = STYLES.map((s) => s.id);
 export const EXPRESSION_IDS = EXPRESSIONS.map((e) => e.id);
 export const PROP_IDS = PROPS.map((p) => p.id);
 export const ENTRANCE_IDS = ENTRANCES.map((e) => e.id);
+export const EXIT_IDS = EXITS.map((e) => e.id);

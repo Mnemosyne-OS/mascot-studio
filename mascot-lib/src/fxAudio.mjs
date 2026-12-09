@@ -7,7 +7,7 @@
  */
 
 import { clamp } from './motion.mjs';
-import { getCachedDecodedAudioUrl, loadDecodedAudioUrl } from './musicAudio.mjs';
+import { createSpeakerGuard, getCachedDecodedAudioUrl, loadDecodedAudioUrl } from './musicAudio.mjs';
 
 export const SFX_ASSET_IDS = ['explosion', 'rain', 'sun', 'lightning', 'fire', 'snow', 'sparkles', 'matrix'];
 const ONE_SHOT_FX = new Set(['explosion', 'lightning', 'sparkles']);
@@ -348,6 +348,8 @@ export function createFxAudioPlayer() {
   const activeSources = new Map();
   let lastT = 0;
   let preloadingStarted = false;
+  let guard = null;
+  let level = 1;
 
   function ensureContext() {
     if (typeof window === 'undefined') return null;
@@ -356,6 +358,8 @@ export function createFxAudioPlayer() {
     if (!ctx || ctx.state === 'closed') {
       ctx = new Ctx();
       preloadingStarted = false;
+      guard = createSpeakerGuard(ctx);
+      guard?.setLevel(level);
     }
     if (!preloadingStarted) {
       preloadingStarted = true;
@@ -406,7 +410,7 @@ export function createFxAudioPlayer() {
       const gain = c.createGain();
       gain.gain.value = clamp(fx.volume ?? 0.85, 0, 1.5);
       src.connect(gain);
-      gain.connect(c.destination);
+      gain.connect(guard?.input ?? c.destination);
       src.onended = () => {
         activeSources.delete(fx.id);
       };
@@ -423,6 +427,12 @@ export function createFxAudioPlayer() {
     },
 
     stopAll,
+
+    /** The FX track's level (the mixer), applied on top of each clip's own volume. */
+    setLevel(next) {
+      level = Number.isFinite(Number(next)) ? Number(next) : 1;
+      guard?.setLevel(level);
+    },
 
     sync(activeFx, playing, currentT, globalMuted = false) {
       if (!playing || globalMuted) {

@@ -16,7 +16,21 @@ export interface FurOrder {
   amp?: number;
   bubble?: string;
   scenario?: string | null;
+  /** Light mode: fewer fur layers and a lower resolution. */
+  eco?: boolean;
   pose?: Partial<Record<'x' | 'y' | 'ry' | 'rz' | 'gx' | 'gy' | 's', number>>;
+}
+
+/**
+ * The montage's turn of the body, on top of the puppet's own pose: pitch (rx), yaw (ry, above 0
+ * toward the right of the stage) and roll (rz) in radians, and the volume-keeping squash (s).
+ * Set for every frame it steps, never smoothed, so a frame shows the pose of its own time.
+ */
+export interface FurRig {
+  rx: number;
+  ry: number;
+  rz: number;
+  s: number;
 }
 
 const READY_TIMEOUT_MS = 15_000;
@@ -27,7 +41,7 @@ export function furStageUrl(capture: boolean): string {
   return `fur/stage.html?puppet${capture ? '&capture' : ''}`;
 }
 
-type StageWindow = Window & { __frame?: () => void };
+type StageWindow = Window & { __frame?: (step?: number) => void; __rig?: (r: FurRig) => void; __cfg?: (cfg: FurConfig) => void };
 
 export class FurPuppet {
   readonly ready: Promise<void>;
@@ -95,10 +109,37 @@ export class FurPuppet {
     });
   }
 
+  /**
+   * Sets the montage's turn of the body, in the same task (a message would reach the stage after
+   * the frame stepped next). A stage that does not know it yet ignores it.
+   */
+  rig(r: FurRig): void {
+    if (this.disposed) return;
+    const w = this.frameEl.contentWindow as StageWindow | null;
+    w?.__rig?.(r);
+  }
+
+  /**
+   * Sets the creature's look in the same task, so the next frame drawn shows it; a stage not
+   * started yet gets it as a message, read when it starts.
+   */
+  setLook(cfg: FurConfig): void {
+    if (this.disposed) return;
+    const w = this.frameEl.contentWindow as StageWindow | null;
+    if (w?.__cfg) w.__cfg(cfg);
+    else this.send({ cfg });
+  }
+
   /** Capture mode only: steps the stage one frame (1/30 s). */
   frame(): void {
     const w = this.frameEl.contentWindow as StageWindow | null;
     w?.__frame?.();
+  }
+
+  /** Capture mode only: draws the same instant again, with the turn rig() just set (no step). */
+  redraw(): void {
+    const w = this.frameEl.contentWindow as StageWindow | null;
+    w?.__frame?.(0);
   }
 
   /** The stage's WebGL canvas. */

@@ -74,8 +74,10 @@ h3 {
 /* ---------- Shell ---------- */
 .app {
   height: 100%;
-  display: grid;
-  grid-template-rows: auto auto auto 1fr;
+  /* A column: the screen (.body) takes what the bar and the banners leave, however many
+     banners show (a grid of fixed rows put it in an auto row when none did) */
+  display: flex;
+  flex-direction: column;
   min-height: 0;
 }
 .topbar {
@@ -107,6 +109,7 @@ h3 {
   margin: 8px 12px 0;
 }
 .body {
+  flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   container-type: inline-size;
@@ -1047,4 +1050,157 @@ textarea.script {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Distance view (far/StudioFar): sizes are set inline, scaled by the board's zoom */
+.ms-far {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  text-align: center;
+}
+.ms-far-brand {
+  display: inline-flex;
+  align-items: center;
+}
+.ms-far-screens,
+.ms-far-cast {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.ms-far-screens button,
+.ms-far-cast button {
+  display: inline-flex;
+  align-items: center;
+  border-style: solid;
+  border-color: var(--ms-line);
+  background: var(--ms-surface);
+  color: inherit;
+  cursor: pointer;
+}
+.ms-far-cast button {
+  flex-direction: column;
+}
+/* Push buttons: lit only while held, back by themselves */
+.ms-far-screens button:active,
+.ms-far-cast button:active {
+  border-color: var(--ms-accent);
+  background: var(--ms-accent-soft);
+  transform: scale(0.96);
+}
+.ms-far-icon {
+  display: inline-flex;
+}
+.ms-far-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.ms-far-cast img {
+  object-fit: contain;
+}
+.ms-far-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--ms-accent-soft);
+}
+.ms-far-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-far-count {
+  margin: 0;
+  color: var(--ms-muted);
+}
+/* Far away the studio stays mounted (the montage editor and its audio keep their state),
+   it is only not painted: the distance view is drawn on the window's own glass. */
+.app.is-far {
+  position: relative;
+}
+.app.is-far > :not(.ms-far) {
+  visibility: hidden;
+}
+
+/* The lights palette: one dot per placed light, and the disc to place them on */
+.lights-slots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lights-slot {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--ms-line);
+  background: var(--ms-panel);
+  cursor: pointer;
+}
+.lights-slot.chosen {
+  border-color: var(--ms-accent);
+  box-shadow: 0 0 0 2px var(--ms-accent);
+}
+.lights-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.lights-pad {
+  width: 100%;
+  height: 168px;
+  border-radius: 8px;
+  background: var(--ms-panel);
+  border: 1px solid var(--ms-line);
+  touch-action: none;
+}
+.lights-pad .axis {
+  stroke: var(--ms-line);
+  stroke-width: 1;
+}
+.lights-rim {
+  fill: none;
+  stroke: var(--ms-line);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.lights-body {
+  fill: var(--text-muted, #8a8499);
+  fill-opacity: 0.7;
+}
+.lights-handle {
+  cursor: grab;
+}
+.lights-handle circle {
+  stroke-width: 2.5;
+}
+.lights-handle.chosen circle {
+  stroke-width: 4;
+}
+.lights-ray {
+  stroke-width: 1.5;
+  stroke-opacity: 0.45;
+  stroke-dasharray: 3 3;
+}
+.lights-handle.behind .lights-ray {
+  stroke-opacity: 0.25;
+}
+.lights-handle text {
+  fill: var(--text-primary, currentColor);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--ms-panel);
+  stroke-width: 3px;
 }

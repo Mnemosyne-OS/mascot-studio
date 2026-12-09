@@ -1,7 +1,7 @@
 {
   "name": "@mnemosyne-plugins/mascot-studio",
   "displayName": "MascotStudio",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "category": "Creative",
   "icon": "icon.svg",
   "vendor": "Mnemosyne Labs",
@@ -31,12 +31,13 @@
   "agentActions": [
     {
       "id": "getState",
-      "summary": "Read the open screen, every character of the deck (id, name, family, engine, lines, key moods) and the montage (format, cast, lines, length, video, waiting proposal)",
+      "summary": "Read the open screen, the selected character, every character of the deck (id, name, family, engine, lines, key moods) and the open montage (title, playing or not, playhead, length, voices made out of captioned clips)",
       "effect": "read"
     },
     {
       "id": "listCatalog",
-      "summary": "List valid ids: fur renders, shapes, eyes, mouths, ears, accessories, costumes, moods, scenarios, moves; vector mascots, styles, themes; line kinds; video formats; decors; the script syntax",
+      "summary": "List valid ids: character families, fur parts, moods, scenarios and moves, vector mascots, styles, themes and expressions, line kinds, the bundled scenarios for loadScenario, and in montage the ids each field of a film takes",
+      "details": "fur: renders, shapes, eyes, mouths, ears, accessories, costumes, moods, scenarios, moves. vector: mascots, styles, themes, expressions. scenarios: { id, title } for loadScenario. montage, for a film (importMontage): formats for format, backgrounds for background, fx for fxClips[].fx, musicTracks for music.trackId, clipProps for a clip's prop (what its character holds; a 'cast:' fur character draws only sign), stageProps for stageClips[].prop (an object of the set; the two prop lists share names, never a field), entrances for a clip's or a stage clip's entrance, exits for a clip's exit, moveStyles for a clip's moveStyle, gestures for a 'cast:' fur character's gesture (a move of its body, started gestureAt seconds into the clip). A clip's expression is one of vector.expressions; a 'cast:' fur character also takes fur.moods.",
       "effect": "read"
     },
     {
@@ -232,6 +233,21 @@
       ]
     },
     {
+      "id": "importMontage",
+      "summary": "Load a film the agent wrote as a NEW montage at the top of the list and open it in the editor; the montage that was open stays as it was",
+      "details": "Read by the montage screen's own reader (Import JSON), at most 512 KB of JSON. A clip: { id, start, duration, mascot ('cast:<character id>' for a deck character), expression, caption, signText, prop, entrance, exit, scale, offsetX, offsetY, toX, toY, toScale, moveStyle, flipX, gesture, gestureAt }; the ids each field takes are in listCatalog's montage. Refused with the reason: not valid JSON, no clip, a clip id used twice (each clip needs its own id: its voice is kept under it). Cut without a refusal, like Import JSON: title to 80 characters, caption to 110, signText to 14, a clip to 0.3-30 s; an unknown format becomes 16:9. Answers { montageId, title, tracks, duration }.",
+      "effect": "write",
+      "params": {
+        "scenario": {
+          "type": "object",
+          "description": "The whole montage as a JSON object, as Save JSON writes it: version 2, title, format, background, tracks with their clips, fxClips, stageClips, music"
+        }
+      },
+      "required": [
+        "scenario"
+      ]
+    },
+    {
       "id": "openView",
       "summary": "Show the deck, a character's dashboard, or the montage",
       "effect": "write",
@@ -263,7 +279,8 @@
   ],
   "agentGuide": [
     "Call getState and listCatalog first: character ids, names and valid ids come from there.",
-    "For a video: loadScenario, then generateVoices. Exporting the video is the person's click."
+    "For a video: loadScenario, then generateVoices. Exporting the video is the person's click.",
+    "For a film you wrote: importMontage with the whole montage object, then generateVoices."
   ],
   "repository": "https://github.com/Mnemosyne-OS/mascot-studio",
   "updateStrategy": "git",

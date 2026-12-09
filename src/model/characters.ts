@@ -91,6 +91,7 @@ export const FUR_MASKS = ['#111111', '#2a1a12', '#ffffff', '#f1e3c8', '#7a1f2b',
 export const FUR_DEFAULTS: FurConfig = {
   shape: 'boule', fur: '#8a5a3c', len: 0.3, shag: 0.6, eye: 1, gap: 0.36, eyeY: 0.1, iris: '#6b8f3a', slit: 0, ears: 'aucune', acc: 'aucun',
   render: 'fourrure', costume: 'aucun', eyeStyle: 'realiste', mouth: 'humaine', lens: '#ff7a1a', frame: '#f2f2f2', mask: '#2a1a12', maskAmt: 0.45, maskSize: 1, night: 0,
+  lids: 1, earX: 0.55, earY: 0.78, earTilt: 0, earCol: '',
   ...shapePatch('boule'),
 };
 
@@ -114,6 +115,44 @@ export const FUR_SCENARIOS = ['brillant', 'cafe', 'hyperfocus', 'trampoline', 'z
 export const FUR_SCENARIO_LEN: Record<string, number> = { brillant: 8, cafe: 6, hyperfocus: 9, trampoline: 4, zigzag: 6, idee: 8, gateau: 26 };
 /** One-shot moves the fur puppet plays when told (`move` message). */
 export const FUR_MOVES = ['pop', 'saut', 'tourne', 'hoche', 'non', 'trepigne', 'danse', 'fier', 'salto', 'tremble', 'popout'] as const;
+
+/**
+ * A whole new look in one click: shape, fur, eyes, mask, mouth, ears and accessory drawn at
+ * random from the stage's own choices. The render and the day/night light are kept (`keep`),
+ * the person chose them on purpose; a costume is never drawn, it would hide the face.
+ */
+export function randomFur(rand: () => number = Math.random, keep: FurConfig = {}): FurConfig {
+  const pick = <V,>(list: readonly V[]): V => list[Math.min(list.length - 1, Math.floor(rand() * list.length))]!;
+  const between = (lo: number, hi: number) => Math.round((lo + rand() * (hi - lo)) * 100) / 100;
+  return {
+    ...shapePatch(pick(FUR_SHAPES)),
+    fur: pick(FUR_COLORS),
+    len: between(0.12, 0.7),
+    shag: between(0.2, 1),
+    eyeStyle: pick(FUR_EYES),
+    eye: between(0.8, 1.35),
+    gap: between(0.28, 0.44),
+    eyeY: between(0, 0.25),
+    iris: pick(FUR_IRIS),
+    slit: rand() < 0.25 ? 1 : 0,
+    lids: rand() < 0.8 ? 1 : 0,
+    lens: pick(FUR_LENSES),
+    frame: pick(FUR_FRAMES),
+    mask: pick(FUR_MASKS),
+    maskAmt: between(0, 0.7),
+    maskSize: between(0.8, 1.6),
+    mouth: pick(FUR_MOUTHS.filter((m) => m !== 'aucune')),
+    ears: pick(FUR_EARS),
+    earX: between(0.4, 0.7),
+    earY: between(0.6, 0.9),
+    earTilt: between(-0.4, 0.4),
+    earCol: rand() < 0.3 ? pick(FUR_COLORS) : '',
+    acc: rand() < 0.6 ? 'aucun' : pick(FUR_ACCS),
+    costume: 'aucun',
+    render: keep.render ?? FUR_DEFAULTS.render!,
+    night: keep.night ?? FUR_DEFAULTS.night!,
+  };
+}
 
 let seq = 0;
 /** A short unique id; the time part keeps ids from two sessions apart. */

@@ -12,7 +12,7 @@ import { clamp, easeOutBack, easeOutCubic, lerp } from './motion.mjs';
 import { resolvePalette } from './palettes.mjs';
 import { computeSceneShake, drawSceneBackgroundCropped, drawSceneFxClip } from './backgrounds.mjs';
 import { drawStageProp } from './props.mjs';
-import { normalizeMusicTrack } from './musicAudio.mjs';
+import { normalizeMix, normalizeMusicTrack } from './musicAudio.mjs';
 
 const CLI_IDS = new Set(MASCOTS.filter((m) => m.family === 'cli').map((m) => m.id));
 const HUMAN_IDS = new Set(MASCOTS.filter((m) => m.family === 'human').map((m) => m.id));
@@ -66,7 +66,7 @@ export const SCENARIO_PRESETS = [
             duration: 2.3,
             mascot: 'krab',
             style: 'cli-block',
-            expression: 'thinking',
+            expression: 'confused',
             prop: 'coffee',
             theme: 'kawaii',
             entrance: 'none',
@@ -106,8 +106,8 @@ export const SCENARIO_PRESETS = [
             duration: 2.6,
             mascot: 'krab',
             style: 'cli-block',
-            expression: 'celebrating',
-            prop: 'confetti',
+            expression: 'excited',
+            prop: 'none',
             theme: 'kawaii',
             entrance: 'pop',
             signText: 'SHIP!',
@@ -137,7 +137,26 @@ export function defaultStyleForMascot(mascotId) {
   return 'cartoon';
 }
 
-const MOVE_STYLES = new Set(['smooth', 'waddle', 'hop', 'dash']);
+/** How a clip's character travels from (offsetX, offsetY) to (toX, toY); anything else is read as 'smooth'. */
+export const MOVE_STYLE_IDS = ['smooth', 'waddle', 'hop', 'dash'];
+const MOVE_STYLES = new Set(MOVE_STYLE_IDS);
+
+const LIGHT_KEY = /^l[123][xybcp]$/;
+
+/**
+ * A clip's own lights for a fur character (the stage's `l<n>x/y/b/c/p` keys), laid over the ones
+ * of its sheet while the clip plays. Anything else is dropped; no light key at all gives null.
+ */
+export function normalizeClipLights(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!LIGHT_KEY.test(k)) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = clamp(v, -2, 2);
+    else if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 export function normalizeBeat(raw = {}, idx = 0, fallbackStart = 0) {
   const mascot = typeof raw.mascot === 'string' && raw.mascot.trim() ? raw.mascot.trim() : 'bip';
@@ -160,6 +179,14 @@ export function normalizeBeat(raw = {}, idx = 0, fallbackStart = 0) {
   const rawToScale = Number(raw.toScale);
   const toScale = raw.toScale !== undefined && Number.isFinite(rawToScale) ? clamp(rawToScale, 0.45, 1.65) : scale;
   const moveStyle = typeof raw.moveStyle === 'string' && MOVE_STYLES.has(raw.moveStyle) ? raw.moveStyle : 'smooth';
+  // A one-shot move of the character's own body (a 3D actor's jump, spin, dance…), started
+  // `gestureAt` seconds into the clip; the app that draws the actor knows the names it plays.
+  // Below 0 it started before the clip: the second half of a cut goes on with it (a clip lasts
+  // 30 s at most, so does the shift)
+  const gesture = typeof raw.gesture === 'string' && raw.gesture.trim() && raw.gesture.trim() !== 'none' ? raw.gesture.trim().slice(0, 24) : null;
+  const rawGestureAt = Number(raw.gestureAt);
+  const gestureAt = Number.isFinite(rawGestureAt) ? clamp(Math.round(rawGestureAt * 100) / 100, -30, 30) : 0;
+  const lights = normalizeClipLights(raw.lights);
 
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `beat-${idx + 1}`,
@@ -172,6 +199,7 @@ export function normalizeBeat(raw = {}, idx = 0, fallbackStart = 0) {
     prop: typeof raw.prop === 'string' && raw.prop.trim() ? raw.prop.trim() : 'none',
     theme: typeof raw.theme === 'string' && raw.theme.trim() ? raw.theme.trim() : 'kawaii',
     entrance: typeof raw.entrance === 'string' && raw.entrance.trim() ? raw.entrance.trim() : 'pop',
+    exit: typeof raw.exit === 'string' && raw.exit.trim() ? raw.exit.trim() : 'none',
     signText: typeof raw.signText === 'string' ? raw.signText.slice(0, 14) : 'LOCAL',
     caption: typeof raw.caption === 'string' ? raw.caption.trim().slice(0, 110) : '',
     stickerOutline:
@@ -188,6 +216,8 @@ export function normalizeBeat(raw = {}, idx = 0, fallbackStart = 0) {
     toY,
     toScale,
     moveStyle,
+    ...(gesture ? { gesture, gestureAt } : {}),
+    ...(lights ? { lights } : {}),
     ...(typeof raw.voiceAudioUrl === 'string' && raw.voiceAudioUrl ? { voiceAudioUrl: raw.voiceAudioUrl } : {}),
     ...(Array.isArray(raw.voiceEnvelope) ? { voiceEnvelope: raw.voiceEnvelope } : {}),
     ...(typeof raw.voiceDuration === 'number' ? { voiceDuration: raw.voiceDuration } : {}),
@@ -318,6 +348,7 @@ export function normalizeTimeline(input = {}) {
     fxClips,
     stageClips,
     music: Array.isArray(input) ? normalizeMusicTrack() : normalizeMusicTrack(input?.music),
+    mix: normalizeMix(Array.isArray(input) ? {} : input?.mix),
     // Keep `beats` alias on primary track V1 for clean backwards compatibility
     beats: v1Clips,
     totalDuration,
@@ -347,7 +378,15 @@ export function splitTimelineBeatAt(timelineInput, t = 0, trackIdx = 0) {
   const rightDur = Math.round((target.duration - leftDur) * 10) / 10;
   if (leftDur < 0.3 || rightDur < 0.3) return null;
 
-  const firstHalf = normalizeBeat({ ...target, duration: leftDur }, hitIdx, target.start);
+  // A cut shows nothing new: the gesture plays once, as before it. The first half keeps it when
+  // it starts there; the second half carries it shifted by the cut, so a gesture under way (or a
+  // held one, a proud stance) goes on where it was, and one still to come starts on time. Once a
+  // gesture is over the app draws nothing for it (the library does not know how long one lasts).
+  // The exit plays once, at the end of the second half
+  const gestureAt = target.gestureAt ?? 0;
+  const firstGesture = target.gesture && gestureAt < leftDur ? {} : { gesture: undefined, gestureAt: undefined };
+  const secondGesture = target.gesture ? { gestureAt: Math.round((gestureAt - leftDur) * 100) / 100 } : {};
+  const firstHalf = normalizeBeat({ ...target, duration: leftDur, exit: 'none', ...firstGesture }, hitIdx, target.start);
   const secondHalf = normalizeBeat(
     {
       ...target,
@@ -357,6 +396,7 @@ export function splitTimelineBeatAt(timelineInput, t = 0, trackIdx = 0) {
       entrance: 'none',
       voiceAudioUrl: undefined,
       voiceEnvelope: undefined,
+      ...secondGesture,
     },
     hitIdx + 1,
     target.start + leftDur
@@ -443,6 +483,8 @@ export function evaluateScene(timelineInput, t = 0, opts = {}) {
     let walkRot = 0;
     let travelFlipX = clip.flipX;
     const dxTravel = (clip.toX ?? clip.offsetX) - clip.offsetX;
+    // A sideways path: a 3D actor turns its body toward where it goes (travelU = path done, 0 -> 1)
+    const travelDir = hasPath && Math.abs(dxTravel) > 0.12 ? Math.sign(dxTravel) : 0;
     if (hasPath) {
       if (moveStyle === 'waddle') {
         walkBobY = -Math.abs(Math.sin(localT * 13)) * 11;
@@ -492,13 +534,21 @@ export function evaluateScene(timelineInput, t = 0, opts = {}) {
         prop: clip.prop,
         theme: clip.theme,
         entrance: clip.entrance,
+        exit: clip.exit,
+        exitIn: clip.duration - localT,
         signText: clip.signText,
         stickerOutline: clip.stickerOutline,
         flipX: travelFlipX,
+        // The way the clip itself faces, when a walk mirrored a flat mascot toward its path: a 3D
+        // actor turns back to it as its path ends, and holds its sign on that side all along
+        ...(travelFlipX !== clip.flipX ? { restFlipX: clip.flipX } : {}),
         shadow: clip.shadow,
         autoTalk: isInnerThought || clipEnv !== null ? false : clip.autoTalk,
         ...(walkBobY !== 0 ? { walkBobY } : {}),
         ...(walkRot !== 0 ? { walkRot } : {}),
+        ...(travelDir !== 0 ? { travelDir, travelU: pathU } : {}),
+        ...(clip.gesture ? { gesture: clip.gesture, gestureAt: clip.gestureAt ?? 0 } : {}),
+        ...(clip.lights ? { lights: clip.lights } : {}),
         ...(opts.lookX !== undefined ? { lookX: opts.lookX } : {}),
         ...(opts.lookY !== undefined ? { lookY: opts.lookY } : {}),
         ...(rms !== undefined ? { speechRms: rms } : {}),
@@ -747,8 +797,17 @@ export function renderScenarioCanvas(ctx, drawMascotFn, timelineInput, t = 0, op
   for (const fxClip of evalState.activeFx) {
     drawSceneFxClip(ctx, fxClip, 'back', width, height);
   }
+  // An app may draw some stage objects itself (a sprite sheet the library does not know):
+  // `drawStageProp` returns true when it drew the object, false to let the library draw it
+  const customProp = opts.drawStageProp;
+  const drawProp =
+    typeof customProp === 'function'
+      ? (c, sp, w, h) => {
+          if (!customProp(c, sp, w, h)) drawStageProp(c, sp, w, h);
+        }
+      : drawStageProp;
   for (const stageProp of evalState.activeStageProps ?? []) {
-    if (stageProp.behindActors) drawStageProp(ctx, stageProp, width, height);
+    if (stageProp.behindActors) drawProp(ctx, stageProp, width, height);
   }
 
   // 3. Actors sorted back-to-front by vertical floor position (so bottom runners scurry cleanly in front)
@@ -788,7 +847,7 @@ export function renderScenarioCanvas(ctx, drawMascotFn, timelineInput, t = 0, op
   }
 
   for (const stageProp of evalState.activeStageProps ?? []) {
-    if (!stageProp.behindActors) drawStageProp(ctx, stageProp, width, height);
+    if (!stageProp.behindActors) drawProp(ctx, stageProp, width, height);
   }
 
   for (const item of actorPositions) {
@@ -832,6 +891,7 @@ export function serializeTimelineJson(timelineInput) {
       fxClips: norm.fxClips.map(({ end: _e, ...rest }) => rest),
       ...(norm.stageClips.length > 0 ? { stageClips: norm.stageClips.map(({ end: _e, ...rest }) => rest) } : {}),
       ...(norm.music.trackId !== 'none' ? { music: norm.music } : {}),
+      mix: norm.mix,
     },
     null,
     2

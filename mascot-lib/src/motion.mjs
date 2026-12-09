@@ -48,15 +48,47 @@ export function computeAutoTalk(t) {
 }
 
 /**
- * Computes entrance transform and squash/stretch at time `t`.
+ * How long an entrance or an exit lasts when the caller gives no duration. The depth and spin
+ * moves are slower than the 0.45 s pops and slides: the eye has to follow a body travelling or
+ * turning.
  */
-export function computeEntrance(entrance = 'none', t = 0, duration = 0.45) {
+const MOTION_SPANS = { fromBack: 0.8, toBack: 0.8, spinIn: 0.7, spinOut: 0.7 };
+
+/**
+ * How long the entrance or exit `id` lasts, in seconds: the `duration` given when it is a
+ * positive number, else the move's own span (0.45 s for the pops and slides).
+ */
+export function motionSpan(id, duration) {
+  const d = Number(duration);
+  return Number.isFinite(d) && d > 0 ? d : (MOTION_SPANS[id] ?? 0.45);
+}
+
+// Far behind, a body looks smaller and stands closer to the horizon (higher on the stage)
+const BACK_SCALE = 0.22;
+const BACK_RISE = 95;
+
+/**
+ * Computes entrance transform and squash/stretch at time `t`.
+ * A turning entrance (spinIn) also gives `yaw`, the turn about the vertical axis still to come
+ * (radians): a 3D actor turns its body by it, a flat one shows it as a card turning (`sx`).
+ */
+export function computeEntrance(entrance = 'none', t = 0, duration) {
   if (!entrance || entrance === 'none') {
     return { dx: 0, dy: 0, sx: 1, sy: 1, alpha: 1, rot: 0, puff: 0 };
   }
-  const u = clamp(t / Math.max(0.08, duration));
+  const u = clamp(t / Math.max(0.08, motionSpan(entrance, duration)));
   if (u >= 1) {
     return { dx: 0, dy: 0, sx: 1, sy: 1, alpha: 1, rot: 0, puff: 0 };
+  }
+  if (entrance === 'fromBack') {
+    const e = easeOutCubic(u);
+    const s = BACK_SCALE + (1 - BACK_SCALE) * e;
+    return { dx: 0, dy: -(1 - e) * BACK_RISE, sx: s, sy: s, alpha: clamp(u * 3), rot: 0, puff: 0 };
+  }
+  if (entrance === 'spinIn') {
+    const yaw = (1 - easeOutCubic(u)) * TAU;
+    const s = Math.max(0.01, easeOutBack(u, 1.4));
+    return { dx: 0, dy: (1 - u) * 12, sx: s * Math.cos(yaw), sy: s, alpha: clamp(u * 4), rot: 0, puff: 0, yaw };
   }
   if (entrance === 'pop') {
     const s = Math.max(0.01, easeOutBack(u, 1.9));
@@ -131,6 +163,46 @@ export function computeEntrance(entrance = 'none', t = 0, duration = 0.45) {
 }
 
 /**
+ * Computes the exit transform when `remaining` seconds are left in the clip: the mirror of an
+ * entrance, played during its last `duration` seconds. `none` (the default) keeps the character
+ * in place until the clip ends.
+ */
+export function computeExit(exit = 'none', remaining = Infinity, duration) {
+  const still = { dx: 0, dy: 0, sx: 1, sy: 1, alpha: 1, rot: 0, puff: 0 };
+  if (!exit || exit === 'none' || !Number.isFinite(remaining)) return still;
+  const span = Math.max(0.08, motionSpan(exit, duration));
+  if (remaining >= span) return still;
+  // u goes 0 -> 1 as the clip reaches its end
+  const u = clamp(1 - remaining / span);
+  const e = u * u * u;
+  const fade = clamp((1 - u) * 3.5);
+  if (exit === 'toBack') {
+    // Walks off into the distance: slow to start, smaller and higher as it goes
+    const s = 1 - (1 - BACK_SCALE) * e;
+    return { dx: 0, dy: -e * BACK_RISE, sx: s, sy: s, alpha: clamp((1 - u) * 3), rot: 0, puff: 0 };
+  }
+  if (exit === 'spinOut') {
+    const yaw = e * TAU;
+    const s = Math.max(0.01, 1 - e * 1.02);
+    return { dx: 0, dy: 0, sx: s * Math.cos(yaw), sy: s, alpha: clamp((1 - u) * 4), rot: 0, puff: 0, yaw };
+  }
+  if (exit === 'pop') {
+    const s = Math.max(0.01, 1 - e * 1.05 + Math.sin(u * Math.PI) * 0.12);
+    return { dx: 0, dy: 0, sx: s, sy: s, alpha: clamp((1 - u) * 5), rot: e * 0.12, puff: u > 0.5 ? Math.sin((u - 0.5) * 2 * Math.PI) : 0 };
+  }
+  if (exit === 'slideDown') return { dx: 0, dy: e * 180, sx: 1, sy: 1, alpha: fade, rot: 0, puff: 0 };
+  if (exit === 'slideLeft') return { dx: e * -220, dy: 0, sx: 1, sy: 1, alpha: fade, rot: e * -0.18, puff: 0 };
+  if (exit === 'slideRight') return { dx: e * 220, dy: 0, sx: 1, sy: 1, alpha: fade, rot: e * 0.18, puff: 0 };
+  if (exit === 'rise') {
+    // A crouch, then off the top
+    const crouch = u < 0.25 ? Math.sin((u / 0.25) * Math.PI) : 0;
+    const f = clamp((u - 0.25) / 0.75);
+    return { dx: 0, dy: -220 * f * f, sx: 1 + crouch * 0.18, sy: 1 - crouch * 0.16 + f * 0.1, alpha: clamp((1 - f) * 4), rot: 0, puff: crouch };
+  }
+  return still;
+}
+
+/**
  * Computes full frame state for a mascot render pass.
  */
 export function computePose(spec = {}, t = 0) {
@@ -146,7 +218,18 @@ export function computePose(spec = {}, t = 0) {
   const style = spec.style ?? defaultStyle;
   const time = Number.isFinite(t) ? t : 0;
 
-  const ent = computeEntrance(spec.entrance ?? 'none', time, spec.entranceDuration ?? 0.45);
+  const entIn = computeEntrance(spec.entrance ?? 'none', time, spec.entranceDuration);
+  const out = computeExit(spec.exit ?? 'none', Number(spec.exitIn), spec.exitDuration);
+  // The entrance and the exit add up (a very short clip may show both at once)
+  const ent = {
+    dx: entIn.dx + out.dx,
+    dy: entIn.dy + out.dy,
+    sx: entIn.sx * out.sx,
+    sy: entIn.sy * out.sy,
+    alpha: entIn.alpha * out.alpha,
+    rot: entIn.rot + out.rot,
+    puff: Math.max(entIn.puff, out.puff),
+  };
   const autoTalk = Boolean(spec.autoTalk || expression === 'talking');
   const rawRms = typeof spec.speechRms === 'number' ? clamp(spec.speechRms) : null;
   const talk = rawRms !== null ? rawRms : autoTalk ? computeAutoTalk(time) : 0;

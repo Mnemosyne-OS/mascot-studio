@@ -1,10 +1,29 @@
 /**
  * agentActions.ts — What an agent (the IDE's, the voice assistant) can do in MascotStudio
  * through the agent door (doc 149): read the deck, make and dress characters, give them
- * lines and a voice, load a scenario in the montage and generate its voices with the montage
- * screen's own code. Exporting the video stays the person's click.
+ * lines and a voice, load a bundled scenario or a film the agent wrote in the montage and
+ * generate its voices with the montage screen's own code. Exporting the video stays the
+ * person's click.
  */
-import { EXPRESSION_IDS, MASCOT_IDS, SCENARIO_PRESETS, STYLE_IDS, THEME_IDS } from '@mascot-engine';
+import {
+  BACKGROUND_IDS,
+  ENTRANCE_IDS,
+  EXIT_IDS,
+  EXPRESSION_IDS,
+  FX_IDS,
+  MASCOT_IDS,
+  MOVE_STYLE_IDS,
+  MUSIC_TRACK_IDS,
+  parseTimelineJson,
+  PROP_IDS,
+  SCENARIO_PRESETS,
+  STAGE_PROP_IDS,
+  STYLE_IDS,
+  THEME_IDS,
+  VIDEO_FORMAT_IDS,
+  type NormalizedTimeline,
+  type ScenarioTimeline,
+} from '@mascot-engine';
 import type { MnemoAgentHandlers } from './sdk/mnemo-sdk';
 import {
   FAMILIES,
@@ -22,6 +41,7 @@ import {
   type Character,
   type LineCategory,
 } from './model/characters';
+import { FUR_GESTURES } from './montage/furGestures';
 import type { TimelineSnapshot } from './montage/useLegacyTimeline';
 
 export type ViewId = 'deck' | 'character' | 'montage';
@@ -55,6 +75,8 @@ export interface StudioDoor {
   setVoice: (id: string, voice: { engine?: string; voice?: string; clone?: string; speed?: number }) => Character;
   addLine: (id: string, text: string, cat: LineCategory, lang: string) => Character;
   loadScenario: (scenarioId: string) => { scenarioId: string; title: string; tracks: number; duration: number };
+  /** A film the agent wrote, already checked: a NEW montage of the list, opened in the editor. */
+  importMontage: (film: ScenarioTimeline) => { montageId: string; title: string; tracks: number; duration: number };
   openView: (view: ViewId, id?: string) => void;
   generateVoices: () => Promise<{ generated: number }>;
 }
@@ -83,6 +105,53 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 /** The engines that run on this machine. A cloud engine costs money: the door never sets one (effect `write`). */
 export const LOCAL_TTS_ENGINES = ['qwen3', 'chatterbox', 'piper'] as const;
 
+/** The largest film the door takes, as JSON text: the montage list lives in localStorage. */
+export const MAX_FILM_BYTES = 512 * 1024;
+
+/**
+ * The film's JSON text. The host hands over an object: the manifest declares one, and the host
+ * refuses a string for it. The JSON text is taken too, for a caller that skips that check.
+ */
+function filmText(raw: Record<string, unknown> | undefined): string {
+  const v = raw?.scenario;
+  if (v === undefined || v === null || v === '') throw new Error('scenario is required: the montage as a JSON object, as Save JSON writes it');
+  if (typeof v === 'string') return v;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new Error('scenario must be a JSON object, as Save JSON writes it');
+  return JSON.stringify(v);
+}
+
+/** A clip id used twice: voices and selections are kept by clip id, so two clips would share one. */
+function repeatedClipId(film: NormalizedTimeline): string | null {
+  const lists = [film.tracks.flatMap((tr) => tr.clips.map((c) => c.id)), film.fxClips.map((f) => f.id), film.stageClips.map((s) => s.id)];
+  for (const ids of lists) {
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) return id;
+      seen.add(id);
+    }
+  }
+  return null;
+}
+
+/** Checks a film the agent wrote with the montage screen's own reader (Import JSON); refusals say what to fix. */
+function checkFilm(raw: Record<string, unknown> | undefined): NormalizedTimeline {
+  const text = filmText(raw);
+  const bytes = new TextEncoder().encode(text).byteLength;
+  if (bytes > MAX_FILM_BYTES) throw new Error(`scenario is ${Math.ceil(bytes / 1024)} KB; the limit is ${MAX_FILM_BYTES / 1024} KB`);
+  let film: NormalizedTimeline;
+  try {
+    film = parseTimelineJson(text);
+  } catch (err) {
+    const code = err instanceof Error ? err.message : String(err);
+    if (code === 'INVALID_TIMELINE_JSON') throw new Error('scenario is not valid JSON');
+    if (code === 'TIMELINE_EMPTY_BEATS') throw new Error('scenario holds no clip: give it tracks, each with its clips');
+    throw new Error(`scenario was refused: ${code}`);
+  }
+  const twice = repeatedClipId(film);
+  if (twice) throw new Error(`clip id "${twice}" is used twice: give every clip its own id`);
+  return film;
+}
+
 export function mascotStudioAgentHandlers(door: StudioDoor): MnemoAgentHandlers {
   return {
     // agent-actions:begin
@@ -93,6 +162,22 @@ export function mascotStudioAgentHandlers(door: StudioDoor): MnemoAgentHandlers 
       vector: { mascots: MASCOT_IDS, styles: STYLE_IDS, themes: THEME_IDS, expressions: EXPRESSION_IDS },
       lineCategories: LINE_CATEGORIES,
       scenarios: SCENARIO_PRESETS.map((p) => ({ id: p.id, title: p.title })),
+      // What each field of a film takes (importMontage). The reader keeps an unknown background, fx,
+      // prop, entrance, exit, gesture or music id as written, so this is an agent's only way to know
+      // one. A clip's prop is what its character holds, a stage clip's prop an object of the set:
+      // the two lists share names, never a field. A gesture is a move of a fur character's body.
+      montage: {
+        formats: VIDEO_FORMAT_IDS,
+        backgrounds: BACKGROUND_IDS,
+        fx: FX_IDS,
+        musicTracks: MUSIC_TRACK_IDS,
+        clipProps: PROP_IDS,
+        stageProps: STAGE_PROP_IDS,
+        entrances: ENTRANCE_IDS,
+        exits: EXIT_IDS,
+        moveStyles: MOVE_STYLE_IDS,
+        gestures: FUR_GESTURES,
+      },
     }),
     createCharacter: async (raw) => {
       const render = str(raw, 'render', 40) ?? 'fourrure';
@@ -157,6 +242,7 @@ export function mascotStudioAgentHandlers(door: StudioDoor): MnemoAgentHandlers 
       oneOf('scenarioId', scenarioId, SCENARIO_PRESETS.map((p) => String(p.id)));
       return door.loadScenario(scenarioId);
     },
+    importMontage: async (raw) => door.importMontage(checkFilm(raw)),
     openView: async (raw) => {
       const view = str(raw, 'view', 20) as ViewId | undefined;
       oneOf('view', view, ['deck', 'character', 'montage']);

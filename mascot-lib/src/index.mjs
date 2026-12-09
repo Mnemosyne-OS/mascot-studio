@@ -11,6 +11,7 @@ import {
   PROPS,
   STAGE_PROPS,
   ENTRANCES,
+  EXITS,
   PRESETS,
   MASCOT_IDS,
   STYLE_IDS,
@@ -18,10 +19,11 @@ import {
   PROP_IDS,
   STAGE_PROP_IDS,
   ENTRANCE_IDS,
+  EXIT_IDS,
 } from './catalog.mjs';
-import { drawStageProp } from './props.mjs';
+import { drawSignboard, drawStageProp, stagePropPose } from './props.mjs';
 import { THEMES, THEME_IDS, resolvePalette } from './palettes.mjs';
-import { computePose, computeBlink, computeAutoTalk, computeEntrance } from './motion.mjs';
+import { computePose, computeBlink, computeAutoTalk, computeEntrance, computeExit, motionSpan } from './motion.mjs';
 import { CanvasTarget, SvgTarget } from './gfx.mjs';
 import { drawMascotBody } from './bodies.mjs';
 import { drawFace, drawEmotionBadges } from './face.mjs';
@@ -44,6 +46,7 @@ import {
   VIDEO_FORMAT_IDS,
   getVideoFormatMeta,
   SCENARIO_PRESETS,
+  MOVE_STYLE_IDS,
   defaultStyleForMascot,
   normalizeBeat,
   normalizeFxClip,
@@ -70,6 +73,9 @@ import {
   MUSIC_TRACKS,
   MUSIC_TRACK_IDS,
   normalizeMusicTrack,
+  normalizeMix,
+  createSpeakerGuard,
+  DEFAULT_MIX,
   extractAudioPeaks,
   preloadMusicTrack,
   scheduleExportMusicAudio,
@@ -83,6 +89,7 @@ export {
   PROPS,
   STAGE_PROPS,
   ENTRANCES,
+  EXITS,
   PRESETS,
   MASCOT_IDS,
   STYLE_IDS,
@@ -90,7 +97,10 @@ export {
   PROP_IDS,
   STAGE_PROP_IDS,
   ENTRANCE_IDS,
+  EXIT_IDS,
   drawStageProp,
+  stagePropPose,
+  drawSignboard,
   THEMES,
   THEME_IDS,
   resolvePalette,
@@ -98,6 +108,8 @@ export {
   computeBlink,
   computeAutoTalk,
   computeEntrance,
+  computeExit,
+  motionSpan,
   BACKGROUNDS,
   BACKGROUND_IDS,
   FX_EFFECTS,
@@ -111,6 +123,7 @@ export {
   VIDEO_FORMATS,
   VIDEO_FORMAT_IDS,
   getVideoFormatMeta,
+  MOVE_STYLE_IDS,
   defaultStyleForMascot,
   normalizeBeat,
   normalizeFxClip,
@@ -132,6 +145,9 @@ export {
   MUSIC_TRACKS,
   MUSIC_TRACK_IDS,
   normalizeMusicTrack,
+  normalizeMix,
+  createSpeakerGuard,
+  DEFAULT_MIX,
   extractAudioPeaks,
   preloadMusicTrack,
   scheduleExportMusicAudio,
@@ -404,8 +420,9 @@ export function createMascotActor(config = {}) {
 /**
  * Renders one frame of a multi-beat mascot scenario timeline (including placement tweening
  * and optional speech/terminal bubble) onto a Canvas 2D context.
- * `opts.drawActor(ctx, spec, localT)` and `opts.drawBackdrop(ctx, width, height, t)` let an app draw
- * an actor or the backdrop itself (an imported video); each returns true when it drew.
+ * `opts.drawActor(ctx, spec, localT)`, `opts.drawBackdrop(ctx, width, height, t)` and
+ * `opts.drawStageProp(ctx, stageClip, width, height)` let an app draw an actor, the backdrop (an
+ * imported video) or a stage object (a sprite sheet) itself; each returns true when it drew.
  */
 export function drawScenarioFrame(ctx, timeline, t = 0, opts = {}) {
   // An app may draw some actors itself (a character the library does not know):

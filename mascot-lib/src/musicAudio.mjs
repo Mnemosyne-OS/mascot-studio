@@ -32,6 +32,52 @@ export function normalizeMusicTrack(raw = {}) {
   };
 }
 
+/** Level of each sound track before the clips' own volumes: the montage's mixer. */
+export const DEFAULT_MIX = Object.freeze({ voice: 1, fx: 0.8 });
+const MIX_MAX = 1.5;
+
+function mixLevel(raw, fallback) {
+  const n = Number(raw);
+  return Number.isFinite(n) ? clamp(Math.round(n * 100) / 100, 0, MIX_MAX) : fallback;
+}
+
+/** Normalizes a montage's mixer: voice and FX track levels, 0 to 1.5 (1 = as recorded). */
+export function normalizeMix(raw = {}) {
+  return {
+    voice: mixLevel(raw?.voice, DEFAULT_MIX.voice),
+    fx: mixLevel(raw?.fx, DEFAULT_MIX.fx),
+  };
+}
+
+/**
+ * A level bus ending in a limiter: what goes through it never passes about -3 dBFS, so a loud
+ * sample or several sounds at once cannot reach the speakers at full scale.
+ * Returns `{ input, setLevel }`; `input` is where sources connect.
+ */
+export function createSpeakerGuard(audioCtx, destination = audioCtx?.destination) {
+  if (!audioCtx || typeof audioCtx.createGain !== 'function' || !destination) return null;
+  const input = audioCtx.createGain();
+  let tail = input;
+  if (typeof audioCtx.createDynamicsCompressor === 'function') {
+    const limiter = audioCtx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 3;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.2;
+    input.connect(limiter);
+    tail = limiter;
+  }
+  tail.connect(destination);
+  return {
+    input,
+    setLevel(level) {
+      const v = clamp(Number(level) || 0, 0, MIX_MAX);
+      if (Math.abs(input.gain.value - v) > 0.001) input.gain.value = v;
+    },
+  };
+}
+
 const decodedUrlCache = new WeakMap();
 const inflightUrlCache = new WeakMap();
 
@@ -198,6 +244,7 @@ export function createMusicPlayer() {
   let lastTrackRequested = '';
   let lastT = 0;
   let previewTimer = 0;
+  let guard = null;
 
   function ensureContext() {
     if (typeof window === 'undefined') return null;
@@ -205,6 +252,7 @@ export function createMusicPlayer() {
     if (typeof Ctx !== 'function') return null;
     if (!ctx || ctx.state === 'closed') {
       ctx = new Ctx();
+      guard = createSpeakerGuard(ctx);
     }
     if (ctx.state === 'suspended') {
       void ctx.resume().catch((err) => {
@@ -256,7 +304,7 @@ export function createMusicPlayer() {
       const gain = c.createGain();
       gain.gain.value = clamp(volume, 0, 1.2);
       src.connect(gain);
-      gain.connect(c.destination);
+      gain.connect(guard?.input ?? c.destination);
       const offset = ((offsetSec % buf.duration) + buf.duration) % buf.duration;
       src.start(0, offset);
       active = { trackId, source: src, gain };

@@ -10,7 +10,8 @@ import { shrinkImage } from '../components/shrinkImage';
 import type { FurPuppet } from '../engines/furPuppet';
 import { defaultMood, moodsOf } from '../engines/moods';
 import { ElementPalette, elementSummary, FUR_ELEMENTS, type FurElement } from './ElementPalette';
-import { IconCopy, IconPlay, IconPlus, IconStar, IconStop, IconTrash, IconFilm } from '../Icons';
+import { lightKeysOf } from '../model/lights';
+import { IconCopy, IconDice, IconPlay, IconPlus, IconStar, IconStop, IconTrash, IconFilm } from '../Icons';
 import type { Key } from '../i18n/strings';
 import {
   FUR_RENDERS,
@@ -18,6 +19,7 @@ import {
   FUR_SCENARIO_LEN,
   LINE_CATEGORIES,
   newId,
+  randomFur,
   toggleIn,
   type Character,
   type CharacterLine,
@@ -357,12 +359,24 @@ export function CharacterView({
                 ))}
               </div>
               <div className="spacer" />
+              <button
+                type="button"
+                className="icon-btn"
+                title={t('char.random')}
+                aria-label={t('char.random')}
+                onClick={() => onChange({ fur: { ...randomFur(Math.random, { render: fur.render ?? 'fourrure', night: fur.night ?? 0 }), ...lightKeysOf(fur) }, thumb: undefined })}
+              >
+                <IconDice />
+              </button>
               <div className="segmented" role="group" aria-label={t('char.light')}>
                 <button type="button" className={Number(fur.night ?? 0) === 0 ? 'chosen' : ''} onClick={() => setFur('night', 0)}>
                   {t('char.day')}
                 </button>
                 <button type="button" className={Number(fur.night ?? 0) === 1 ? 'chosen' : ''} onClick={() => setFur('night', 1)}>
                   {t('char.night')}
+                </button>
+                <button type="button" className={Number(fur.night ?? 0) === 2 ? 'chosen' : ''} onClick={() => setFur('night', 2)}>
+                  {t('char.spot')}
                 </button>
               </div>
             </>

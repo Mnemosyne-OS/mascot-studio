@@ -12,7 +12,7 @@ An animation studio for your characters, and the short videos they star in. A
 [Mnemosyne OS](https://github.com/Mnemosyne-OS/Mnemosyne-Neural-OS) cartridge.
 
 > [!WARNING]
-> **MascotStudio is in beta (0.2.1).** It was built and tested on Windows, in a
+> **MascotStudio is in beta (0.3.0).** It was built and tested on Windows, in a
 > Chromium browser outside Mnemosyne OS: voices need the app and were not tested
 > there yet. If something looks wrong, please open an issue.
 
@@ -24,7 +24,9 @@ An animation studio for your characters, and the short videos they star in. A
   families you do not use.
 - **Make your own Chubi.** The "+" card adds one with a random shape and colour.
   Its sheet then sets the render (fur, cartoon, clay, hologram, sketch, pixel),
-  the shape and the colour. A character is deleted only after you confirm.
+  the shape, the colour, and up to three lights placed around it, in front or
+  behind, each with its colour and strength. A character is deleted only after
+  you confirm.
 - **A dashboard per character.** Its look (eyes, mouth, ears, accessory,
   costume), its voice, the key expressions and animation scenarios you star, and
   its stock lines.
@@ -32,8 +34,11 @@ An animation studio for your characters, and the short videos they star in. A
   (Qwen3-TTS, Chatterbox or Piper), a cloned voice from your library, or a voice
   you describe in words.
 - **Montage.** A multi-track timeline in 16:9, 9:16 or 1:1: a track per
-  character, a line of dialogue per beat in a speech bubble, sound effects and
-  music, over a decor or a video you import. The voices are generated in one go.
+  character, a line of dialogue per beat in a speech bubble, sound effects
+  picked from a list (each one can be heard first) and music, over a decor or a
+  video you import. A mixer sets the level of the voices, the effects and the
+  music. A fur character can play a one-shot move (a jump, a spin…) and have
+  its own lights in a clip. The voices are generated in one go.
   Keep as many montages as you like. Deleting one, after you confirm, also
   clears the voices only it used.
 - **Export** the montage as a WebM video, recorded in real time.

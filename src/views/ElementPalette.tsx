@@ -23,11 +23,13 @@ import {
   shapePatch,
   type FurConfig,
 } from '../model/characters';
+import { readLights } from '../model/lights';
+import { LightsEditor } from './LightsEditor';
 
 type T = (key: Key, vars?: Record<string, string | number>) => string;
 
 /** The elements of a fur creature that open a palette. */
-export const FUR_ELEMENTS = ['shape', 'fur', 'eyes', 'mask', 'mouth', 'ears', 'acc', 'costume'] as const;
+export const FUR_ELEMENTS = ['shape', 'fur', 'eyes', 'mask', 'mouth', 'ears', 'acc', 'costume', 'lights'] as const;
 export type FurElement = (typeof FUR_ELEMENTS)[number];
 
 // Both read a full config (effectiveFur), so the defaults are only a last resort
@@ -318,6 +320,17 @@ export function ElementPalette({ element, cfg: saved, onChange: save, onClose, t
               <>
                 <Swatches label={t('eyes.iris')} cfg={cfg} k="iris" colors={FUR_IRIS} onChange={onChange} />
                 <div className="pal-row">
+                  <span>{t('eyes.lids')}</span>
+                  <div className="segmented" role="group" aria-label={t('eyes.lids')}>
+                    <button type="button" className={num(cfg, 'lids') === 0 ? '' : 'chosen'} onClick={() => onChange({ lids: 1 })}>
+                      {t('eyes.lidsOn')}
+                    </button>
+                    <button type="button" className={num(cfg, 'lids') === 0 ? 'chosen' : ''} onClick={() => onChange({ lids: 0 })}>
+                      {t('eyes.lidsOff')}
+                    </button>
+                  </div>
+                </div>
+                <div className="pal-row">
                   <span>{t('eyes.pupil')}</span>
                   <div className="segmented" role="group" aria-label={t('eyes.pupil')}>
                     <button type="button" className={num(cfg, 'slit') > 0.5 ? '' : 'chosen'} onClick={() => onChange({ slit: 0 })}>
@@ -340,9 +353,27 @@ export function ElementPalette({ element, cfg: saved, onChange: save, onClose, t
           </>
         )}
         {element === 'mouth' && tiles(FUR_MOUTHS, 'mouth', 'mouth')}
-        {element === 'ears' && tiles(FUR_EARS, 'ears', 'ears')}
+        {element === 'ears' && (
+          <>
+            {tiles(FUR_EARS, 'ears', 'ears')}
+            {str(cfg, 'ears') !== 'aucune' && (
+              <>
+                <Slider label={t('ears.spread')} cfg={cfg} k="earX" min={0.25} max={0.85} onChange={onChange} />
+                <Slider label={t('ears.height')} cfg={cfg} k="earY" min={0.45} max={0.95} onChange={onChange} />
+                <Slider label={t('ears.tilt')} cfg={cfg} k="earTilt" min={-0.8} max={0.8} onChange={onChange} />
+                <Swatches label={t('ears.color')} cfg={{ ...cfg, earCol: str(cfg, 'earCol') || str(cfg, 'fur') }} k="earCol" colors={FUR_COLORS} onChange={onChange} />
+                <div className="chips">
+                  <button type="button" className={`chip-tile${str(cfg, 'earCol') ? '' : ' chosen'}`} onClick={() => onChange({ earCol: '' })}>
+                    {t('ears.colorSame')}
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        )}
         {element === 'acc' && tiles(FUR_ACCS, 'acc', 'acc')}
         {element === 'costume' && tiles(FUR_COSTUMES, 'costume', 'costume')}
+        {element === 'lights' && <LightsEditor cfg={cfg} onChange={onChange} t={t} />}
       </div>
     </div>
   );
@@ -375,5 +406,9 @@ export function elementSummary(element: FurElement, saved: FurConfig | undefined
       return { value: t(`acc.${str(cfg, 'acc')}` as Key) };
     case 'costume':
       return { value: t(`costume.${str(cfg, 'costume')}` as Key) };
+    case 'lights': {
+      const n = readLights(saved).length;
+      return { value: n ? String(n) : t('lights.none') };
+    }
   }
 }

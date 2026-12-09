@@ -77,9 +77,15 @@ declare module '@mascot-engine' {
     theme?: string;
     entrance?: string;
     entranceDuration?: number;
+    /** How it leaves at the end of its clip (EXITS), and the seconds left in the clip. */
+    exit?: string;
+    exitIn?: number;
+    exitDuration?: number;
     signText?: string;
     stickerOutline?: boolean;
     flipX?: boolean;
+    /** The clip's own facing, when a walk mirrored the mascot toward its path (flipX then gives the path's way). */
+    restFlipX?: boolean;
     shadow?: boolean;
     lookX?: number;
     lookY?: number;
@@ -87,6 +93,14 @@ declare module '@mascot-engine' {
     autoTalk?: boolean;
     walkBobY?: number;
     walkRot?: number;
+    /** Sideways path: -1 left, 1 right, and how much of the path is done (0 -> 1). */
+    travelDir?: number;
+    travelU?: number;
+    /** The clip's one-shot body move and when it starts, in seconds into the clip. */
+    gesture?: string;
+    gestureAt?: number;
+    /** The clip's own lights for a fur character (`l<n>x/y/b/c/p`), laid over its sheet's. */
+    lights?: Record<string, string | number>;
     x?: number;
     y?: number;
     size?: number;
@@ -134,12 +148,15 @@ declare module '@mascot-engine' {
   export const STAGE_PROPS: StagePropMeta[];
   export const STAGE_PROP_IDS: string[];
   export const ENTRANCES: EntranceMeta[];
+  /** How a character leaves at the end of its clip. */
+  export const EXITS: EntranceMeta[];
   export const PRESETS: PresetMeta[];
   export const MASCOT_IDS: string[];
   export const STYLE_IDS: string[];
   export const EXPRESSION_IDS: string[];
   export const PROP_IDS: string[];
   export const ENTRANCE_IDS: string[];
+  export const EXIT_IDS: string[];
   export const THEME_IDS: string[];
   export const THEMES: Record<string, ThemeEntry>;
 
@@ -164,6 +181,8 @@ declare module '@mascot-engine' {
     prop: string;
     theme: string;
     entrance: string;
+    /** How the character leaves in the clip's last moment ('none' by default). */
+    exit?: string;
     signText: string;
     caption: string;
     stickerOutline: boolean;
@@ -177,6 +196,12 @@ declare module '@mascot-engine' {
     toY?: number;
     toScale?: number;
     moveStyle?: 'smooth' | 'waddle' | 'hop' | 'dash';
+    /** A one-shot move of the character's own body (a 3D actor's jump, spin, dance…). */
+    gesture?: string;
+    /** When the gesture starts, in seconds into the clip; below 0 it started before (the second half of a cut). */
+    gestureAt?: number;
+    /** The clip's own lights for a fur character (`l<n>x/y/b/c/p`), laid over its sheet's. */
+    lights?: Record<string, string | number>;
     start?: number;
     end?: number;
     voiceAudioUrl?: string;
@@ -239,6 +264,7 @@ declare module '@mascot-engine' {
     fxClips?: FxClip[];
     stageClips?: StageClip[];
     music?: MusicTrackConfig;
+    mix?: Partial<MontageMix>;
     beats?: ScenarioBeat[];
     totalDuration?: number;
   }
@@ -273,6 +299,7 @@ declare module '@mascot-engine' {
     fxClips: FxClip[];
     stageClips: StageClip[];
     music: Required<MusicTrackConfig>;
+    mix: MontageMix;
     beats: Array<ScenarioBeat & { start: number; end: number }>;
     totalDuration: number;
   }
@@ -319,12 +346,32 @@ declare module '@mascot-engine' {
   export const VIDEO_FORMAT_IDS: VideoFormatId[];
   export function getVideoFormatMeta(formatId?: string): VideoFormatMeta;
   export const SCENARIO_PRESETS: ScenarioTimeline[];
+  /** How a clip's character travels to (toX, toY); anything else is read as 'smooth'. */
+  export const MOVE_STYLE_IDS: Array<NonNullable<ScenarioBeat['moveStyle']>>;
 
   export function defaultStyleForMascot(mascotId: string): string;
   export function normalizeBeat(raw?: Partial<ScenarioBeat>, idx?: number, fallbackStart?: number): ScenarioBeat;
   export function normalizeFxClip(raw?: Partial<FxClip>, idx?: number): FxClip;
   export function normalizeStageClip(raw?: Partial<StageClip>, idx?: number): StageClip;
   export function drawStageProp(ctx: CanvasRenderingContext2D, stageClip: StageClip & { localT?: number }, width?: number, height?: number): void;
+  /** Where a stage object stands at its `localT`; `unit` is the px of one unit of its drawing space. */
+  export interface StagePropPose {
+    localT: number;
+    cx: number;
+    cy: number;
+    unit: number;
+    flip: boolean;
+    rot: number;
+    sx: number;
+    sy: number;
+    alpha: number;
+  }
+  export function stagePropPose(stageClip: StageClip & { localT?: number }, width?: number, height?: number): StagePropPose;
+  /** The vector mascots' signboard on its own: `(x, y)` holds the stick, `unit` = size / 400 px. */
+  export function drawSignboard(
+    ctx: CanvasRenderingContext2D,
+    opts?: { x?: number; y?: number; unit?: number; scale?: number; text?: string; mirrored?: boolean; themeId?: string }
+  ): void;
   export function normalizeTimeline(
     input?: Partial<ScenarioTimeline> | Partial<ScenarioBeat>[]
   ): NormalizedTimeline;
@@ -354,6 +401,8 @@ declare module '@mascot-engine' {
       drawActor?: (ctx: CanvasRenderingContext2D, spec: MascotSpec, localT: number) => boolean;
       /** Draws the backdrop itself (an imported video); true when drawn. */
       drawBackdrop?: (ctx: CanvasRenderingContext2D, width: number, height: number, t: number) => boolean;
+      /** Draws a stage object itself (a sprite sheet); true when drawn, false to let the library draw it. */
+      drawStageProp?: (ctx: CanvasRenderingContext2D, stageClip: StageClip & { localT: number }, width: number, height: number) => boolean;
     }
   ): TimelineEvaluation;
   export function serializeTimelineJson(timeline: Partial<ScenarioTimeline> | Partial<ScenarioBeat>[]): string;
@@ -361,6 +410,25 @@ declare module '@mascot-engine' {
   export function serializeScenarioSnippet(timeline: Partial<ScenarioTimeline> | Partial<ScenarioBeat>[]): string;
 
   export function computePose(spec?: MascotSpec, t?: number): ComputedPose;
+  /** An entrance or exit as an offset, in the mascot's 400-unit space. */
+  export interface MotionOffset {
+    dx: number;
+    dy: number;
+    sx: number;
+    sy: number;
+    alpha: number;
+    rot: number;
+    puff: number;
+    /** A turning entrance or exit: the turn about the vertical axis (radians) a 3D actor plays. */
+    yaw?: number;
+  }
+  export function computeEntrance(entrance?: string, t?: number, duration?: number): MotionOffset;
+  export function computeExit(exit?: string, remaining?: number, duration?: number): MotionOffset;
+  /**
+   * How long an entrance or an exit plays when its clip gives no duration (a clip never does):
+   * 0.8 s for fromBack and toBack, 0.7 s for spinIn and spinOut, 0.45 s for the others, `none` included.
+   */
+  export function motionSpan(id?: string, duration?: number): number;
   export function drawMascot(ctx: CanvasRenderingContext2D, spec?: MascotSpec, t?: number): ComputedPose;
   export function renderMascotSvg(
     spec?: MascotSpec,
@@ -372,6 +440,18 @@ declare module '@mascot-engine' {
   export const MUSIC_TRACKS: MusicTrackMeta[];
   export const MUSIC_TRACK_IDS: string[];
   export function normalizeMusicTrack(raw?: Partial<MusicTrackConfig>): Required<MusicTrackConfig>;
+  /** Track levels of a montage, before each clip's own volume: 0 to 1.5, 1 = as recorded. */
+  export interface MontageMix {
+    voice: number;
+    fx: number;
+  }
+  export const DEFAULT_MIX: Readonly<MontageMix>;
+  export function normalizeMix(raw?: Partial<MontageMix>): MontageMix;
+  /** A level bus ending in a limiter, so nothing reaches the speakers at full scale. */
+  export function createSpeakerGuard(
+    audioCtx: BaseAudioContext,
+    destination?: AudioNode
+  ): { input: GainNode; setLevel: (level: number) => void } | null;
   export function extractAudioPeaks(audioBuffer: AudioBuffer, buckets?: number): number[];
   export function preloadMusicTrack(
     audioCtx: AudioContext,
@@ -421,6 +501,8 @@ declare module '@mascot-engine' {
   export function createFxAudioPlayer(): {
     unlock: () => void;
     stopAll: () => void;
+    /** The FX track's level (the mixer), on top of each clip's own volume. */
+    setLevel: (level: number) => void;
     sync: (activeFx: ActiveFxEval[], playing: boolean, currentT: number, globalMuted?: boolean) => void;
     preview: (fxId: string, duration?: number, volume?: number) => void;
     dispose: () => void;

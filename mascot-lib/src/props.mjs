@@ -8,6 +8,7 @@
 import { TAU, clamp, computeEntrance, easeOutBack } from './motion.mjs';
 import { CanvasTarget } from './gfx.mjs';
 import { drawSixPointStar } from './humanEngine.mjs';
+import { resolvePalette } from './palettes.mjs';
 
 function drawArm(g, ax, ay, hx, hy, color, ink, strokeW = 4.2, handR = 11) {
   const mx = (ax + hx) / 2;
@@ -106,6 +107,25 @@ function drawSign(g, x, y, text, theme, rot = -0.05) {
     fontWeight: 900,
     fill: theme.signText,
   });
+  g.pop();
+}
+
+// drawSign's stick runs from 10 to 70 units under its origin: a hand holds it 60 units down
+const SIGN_GRIP_Y = 60;
+
+/**
+ * The vector mascots' signboard on its own, for a character the library does not draw itself
+ * (a fur creature of the app). `(x, y)` is where the hand holds the stick, `unit` the pixels of
+ * one mascot unit (a mascot of size S draws its 400 units in S px) and `scale` the board's size
+ * against a vector mascot's. A `mirrored` holder faces left: the board leans the other way, and its
+ * text stays readable as long as the context itself is not mirrored.
+ */
+export function drawSignboard(ctx, { x = 0, y = 0, unit = 1, scale = 1, text = '', mirrored = false, themeId = 'kawaii' } = {}) {
+  const { theme } = resolvePalette(themeId);
+  const g = new CanvasTarget(ctx, { style: 'cartoon', ink: theme.ink });
+  const k = unit * scale;
+  g.push({ tx: x, ty: y, sx: k, sy: k });
+  drawSign(g, 0, -SIGN_GRIP_Y, String(text ?? '').slice(0, 14), theme, mirrored ? 0.06 : -0.06);
   g.pop();
 }
 
@@ -721,36 +741,52 @@ function drawSoundBloomProp(g, x, y, time, ink) {
 }
 
 /**
- * Draws an independent timed stage accessory (`O1 · Objets`) anywhere on the canvas.
+ * Where a stage object stands at its `localT`: centre in px, entrance motion, mirror, and
+ * `unit`, the px of one unit of the object's own drawing space (an object is about 80 units wide).
+ * An app that draws an object itself (a sprite sheet) uses it to stand exactly where a drawn
+ * object would, so the stage's selection overlay stays on it.
  */
-export function drawStageProp(ctx, stageClip, width = 680, height = 680) {
-  if (!stageClip || !stageClip.prop) return;
-  const g = new CanvasTarget(ctx, { style: 'cartoon', ink: '#221833' });
+export function stagePropPose(stageClip, width = 680, height = 680) {
   const localT = clamp(Number(stageClip.localT) || 0, 0, Math.max(0.1, Number(stageClip.duration) || 4));
   const prog = stageClip.duration > 0 ? clamp(localT / stageClip.duration, 0, 1) : 0;
   const ent = computeEntrance(stageClip.entrance ?? 'pop', localT, 0.36);
-
   const startX = Number(stageClip.x) || 0;
   const startY = Number(stageClip.y) || 0;
   const endX = stageClip.toX !== undefined ? Number(stageClip.toX) : startX;
   const endY = stageClip.toY !== undefined ? Number(stageClip.toY) : startY;
   const curX = startX + (endX - startX) * prog;
   const curY = startY + (endY - startY) * prog;
-
   const moving = Math.abs(endX - startX) > 0.04 || Math.abs(endY - startY) > 0.04;
   const walkBounce = moving ? -Math.abs(Math.sin(localT * 12)) * 8 : 0;
-  const cx = width * 0.5 + curX * width + ent.dx * 0.65;
-  const cy = height * 0.56 + curY * height + walkBounce + ent.dy * 0.65;
-  const scaleFactor = (Math.min(width, height) * 0.0022) * (Number(stageClip.scale) || 1);
-  const autoFlip = moving && Math.abs(endX - startX) > 0.04 ? endX < startX : Boolean(stageClip.flipX);
-
-  g.push({
-    tx: cx,
-    ty: cy,
+  const unit = Math.min(width, height) * 0.0022 * (Number(stageClip.scale) || 1);
+  return {
+    localT,
+    cx: width * 0.5 + curX * width + ent.dx * 0.65,
+    cy: height * 0.56 + curY * height + walkBounce + ent.dy * 0.65,
+    unit,
+    flip: moving && Math.abs(endX - startX) > 0.04 ? endX < startX : Boolean(stageClip.flipX),
     rot: ent.rot,
-    sx: (autoFlip ? -1 : 1) * scaleFactor * ent.sx,
-    sy: scaleFactor * ent.sy,
+    sx: ent.sx,
+    sy: ent.sy,
     alpha: ent.alpha,
+  };
+}
+
+/**
+ * Draws an independent timed stage accessory (`O1 · Objets`) anywhere on the canvas.
+ */
+export function drawStageProp(ctx, stageClip, width = 680, height = 680) {
+  if (!stageClip || !stageClip.prop) return;
+  const g = new CanvasTarget(ctx, { style: 'cartoon', ink: '#221833' });
+  const pose = stagePropPose(stageClip, width, height);
+  const localT = pose.localT;
+  g.push({
+    tx: pose.cx,
+    ty: pose.cy,
+    rot: pose.rot,
+    sx: (pose.flip ? -1 : 1) * pose.unit * pose.sx,
+    sy: pose.unit * pose.sy,
+    alpha: pose.alpha,
   });
   if (stageClip.shadow !== false) {
     g.ellipse(0, 34, 34, 8, 0, { fill: 'rgba(8, 6, 18, 0.28)' });

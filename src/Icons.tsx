@@ -332,3 +332,289 @@ export function IconSparkle() {
     </svg>
   );
 }
+
+export function IconBack() {
+  return (
+    <svg {...baseProps}>
+      <path d="M9.5 3.5 5 8l4.5 4.5" />
+      <path d="M5.5 8H13" />
+    </svg>
+  );
+}
+
+export function IconFullscreen() {
+  return (
+    <svg {...baseProps}>
+      <path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3" />
+    </svg>
+  );
+}
+
+export function IconFullscreenExit() {
+  return (
+    <svg {...baseProps}>
+      <path d="M6 3v3H3M13 6h-3V3M10 13v-3h3M3 10h3v3" />
+    </svg>
+  );
+}
+
+/** A beat: one clip on the track. */
+export function IconBeatAdd() {
+  return (
+    <svg {...baseProps}>
+      <rect x="2" y="5" width="8" height="6" rx="1.2" />
+      <path d="M12.5 5.5v5M10 8h5" />
+    </svg>
+  );
+}
+
+/** A new actor track: stacked lanes and a plus. */
+export function IconTrackAdd() {
+  return (
+    <svg {...baseProps}>
+      <path d="M2 4.5h8M2 8h8M2 11.5h5" />
+      <path d="M12.5 9v5M10 11.5h5" />
+    </svg>
+  );
+}
+
+/** A still image (PNG frame). */
+export function IconImage() {
+  return (
+    <svg {...baseProps}>
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+      <circle cx="6" cy="6.5" r="1.2" />
+      <path d="m3 12 3.5-3.5 2.5 2.5 2-2 2.5 2.5" />
+    </svg>
+  );
+}
+
+/** An animated pixel sprite: a little ghost made of squares. */
+export function IconPixelSprite() {
+  return (
+    <svg {...baseProps}>
+      <path d="M4 13.5V6.5h1.5V5H7V3.5h2V5h1.5v1.5H12v7l-1.5-1.5L9 13.5 8 12l-1 1.5L5.5 12Z" />
+      <path d="M6.5 8h1M9 8h1" />
+    </svg>
+  );
+}
+
+/** A vector drawing (SVG). */
+export function IconVector() {
+  return (
+    <svg {...baseProps}>
+      <rect x="2" y="2" width="3" height="3" rx="0.5" />
+      <rect x="11" y="11" width="3" height="3" rx="0.5" />
+      <path d="M5 3.5c5 0 7.5 2.5 7.5 7.5" />
+    </svg>
+  );
+}
+
+/** Save to a file (JSON). */
+export function IconSave() {
+  return (
+    <svg {...baseProps}>
+      <path d="M3 3h8l2 2v8H3Z" />
+      <path d="M5.5 3v3h4.5V3M5.5 13V9.5h5V13" />
+    </svg>
+  );
+}
+
+export function IconMore() {
+  return (
+    <svg {...baseProps} fill="currentColor" stroke="none">
+      <circle cx="3.5" cy="8" r="1.3" />
+      <circle cx="8" cy="8" r="1.3" />
+      <circle cx="12.5" cy="8" r="1.3" />
+    </svg>
+  );
+}
+
+/** Fit the whole montage in the timeline's width. */
+export function IconFit() {
+  return (
+    <svg {...baseProps}>
+      <path d="M2 3.5v9M14 3.5v9" />
+      <path d="M4.5 8h7M6.5 6l-2 2 2 2M9.5 6l2 2-2 2" />
+    </svg>
+  );
+}
+
+/** The selected item's properties. */
+export function IconSliders() {
+  return (
+    <svg {...baseProps}>
+      <path d="M3 4.5h10M3 8h10M3 11.5h10" />
+      <circle cx="6" cy="4.5" r="1.4" fill="currentColor" />
+      <circle cx="10.5" cy="8" r="1.4" fill="currentColor" />
+      <circle cx="5" cy="11.5" r="1.4" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Elements to drop on the montage: characters, props, motions, FX, music. */
+export function IconShapes() {
+  return (
+    <svg {...baseProps}>
+      <circle cx="5" cy="5" r="2.5" />
+      <rect x="9" y="2.5" width="5" height="5" rx="1" />
+      <path d="M8 9.2 11 14H5Z" />
+    </svg>
+  );
+}
+
+export function IconMinimize() {
+  return (
+    <svg {...baseProps}>
+      <path d="M3.5 8h9" />
+    </svg>
+  );
+}
+
+export function IconUsers() {
+  return (
+    <svg {...baseProps}>
+      <circle cx="6" cy="5.5" r="2.2" />
+      <path d="M2 13c.4-2.4 2-3.6 4-3.6s3.6 1.2 4 3.6" />
+      <circle cx="11.2" cy="6" r="1.7" />
+      <path d="M11 9.4c1.6.1 2.7 1.1 3 3" />
+    </svg>
+  );
+}
+
+export function IconBox() {
+  return (
+    <svg {...baseProps}>
+      <path d="M8 2 13.5 5v6L8 14 2.5 11V5Z" />
+      <path d="M2.5 5 8 8l5.5-3M8 8v6" />
+    </svg>
+  );
+}
+
+export function IconMotion() {
+  return (
+    <svg {...baseProps}>
+      <circle cx="11" cy="8" r="2.5" />
+      <path d="M2 5.5h5M3.5 8H8M2 10.5h5" />
+    </svg>
+  );
+}
+
+export function IconMusic() {
+  return (
+    <svg {...baseProps}>
+      <path d="M6 12V4l7-1.5v8" />
+      <circle cx="4.5" cy="12" r="1.6" />
+      <circle cx="11.5" cy="10.5" r="1.6" />
+    </svg>
+  );
+}
+
+/** A video format drawn as its own frame (16:9, 9:16, 1:1). */
+export function FormatGlyph({ format, size = 16 }: { format: string; size?: number }) {
+  const [w, h] = format === '9:16' ? [7, 12] : format === '1:1' ? [10, 10] : [13, 7.5];
+  return (
+    <svg {...baseProps} width={size} height={size} style={{ width: size, height: size }}>
+      <rect x={(16 - w) / 2} y={(16 - h) / 2} width={w} height={h} rx="1.2" />
+    </svg>
+  );
+}
+
+/** Four arrows from a centre: where a clip stands and goes. */
+export function IconPosition() {
+  return (
+    <svg {...baseProps}>
+      <path d="M8 1.5v13M1.5 8h13M6 3.5 8 1.5l2 2M6 12.5l2 2 2-2M3.5 6 1.5 8l2 2M12.5 6l2 2-2 2" />
+    </svg>
+  );
+}
+
+/** A face: how a character looks (style, expression, theme). */
+export function IconLook() {
+  return (
+    <svg {...baseProps}>
+      <circle cx="8" cy="8" r="6.2" />
+      <path d="M5.6 9.6c.6.9 1.4 1.3 2.4 1.3s1.8-.4 2.4-1.3" />
+      <path d="M6 6.2v.4M10 6.2v.4" />
+    </svg>
+  );
+}
+
+/** A sign on a post: the hand props a character holds. */
+export function IconHand() {
+  return (
+    <svg {...baseProps}>
+      <rect x="3" y="2" width="10" height="6" rx="1.2" />
+      <path d="M8 8v6.5M6 14.5h4" />
+    </svg>
+  );
+}
+
+/** Two clips pushed together over the blank between them: close a gap. */
+export function IconCloseGap() {
+  return (
+    <svg {...baseProps}>
+      <rect x="1.5" y="4.5" width="3.5" height="7" rx="1" />
+      <rect x="11" y="4.5" width="3.5" height="7" rx="1" />
+      <path d="M6.5 8h3M8 6.5 9.5 8 8 9.5" />
+    </svg>
+  );
+}
+
+/** A curved arrow back: undo. */
+export function IconUndo() {
+  return (
+    <svg {...baseProps}>
+      <path d="M5.5 3 2.5 6l3 3" />
+      <path d="M2.5 6H10a3.5 3.5 0 0 1 0 7H6" />
+    </svg>
+  );
+}
+
+/** A curved arrow forward: redo. */
+export function IconRedo() {
+  return (
+    <svg {...baseProps}>
+      <path d="m10.5 3 3 3-3 3" />
+      <path d="M13.5 6H6a3.5 3.5 0 0 0 0 7h4" />
+    </svg>
+  );
+}
+
+export function IconDice() {
+  return (
+    <svg {...baseProps}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
+      <circle cx="5.5" cy="5.5" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="10.5" cy="10.5" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function IconSpot() {
+  return (
+    <svg {...baseProps}>
+      <path d="M6 2h4l-.6 3H6.6z" />
+      <path d="M6.6 5L3 14h10L9.4 5" />
+    </svg>
+  );
+}
+
+export function IconLeaf() {
+  return (
+    <svg {...baseProps}>
+      <path d="M3 13c0-6 4-10 10-10 0 6-4 10-10 10z" />
+      <path d="M3 13l6-6" />
+    </svg>
+  );
+}
+
+export function IconMixer() {
+  return (
+    <svg {...baseProps}>
+      <path d="M4 2v12M8 2v12M12 2v12" />
+      <path d="M2.5 10h3M6.5 5h3M10.5 8h3" />
+    </svg>
+  );
+}

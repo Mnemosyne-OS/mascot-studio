@@ -6,15 +6,17 @@
  * Restored on 2026-12-07 after the script montage of 0.2 replaced it (doc 292 §7).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
-import { normalizeTimeline, SCENARIO_PRESETS, type MascotSpec, type ScenarioTimeline } from '@mascot-engine';
+import { normalizeTimeline, SCENARIO_PRESETS, type MascotSpec, type NormalizedTimeline, type ScenarioTimeline, type VideoFormatId } from '@mascot-engine';
 import { mergeHostState, loadHostState } from '../host';
 import { deleteCachedVoicesByText } from '../voiceCache';
 import {
   addBlankMontage,
+  newMontageEntry,
   readLibrary,
   removeMontage,
   scenarioOf,
   withCurrentScenario,
+  withNewMontage,
   writeLibrary,
   type MontageLibrary,
 } from './montageLibrary';
@@ -29,12 +31,16 @@ import { probeVideoDuration } from './videoProbe';
 
 export type BgMode = 'checker' | 'dark' | 'white' | 'chroma';
 
-/** One line of the montage list, as the screen shows it. */
+/** One card of the montage dashboard. */
 export interface MontageSummary {
   id: string;
   title: string;
   tracks: number;
   duration: number;
+  format: string;
+  updatedAt: number;
+  /** The whole timeline, for the card's still frame. */
+  timeline: NormalizedTimeline;
 }
 
 /** Downloads a blob; the URL is released later so Chromium finishes reading the stream. */
@@ -79,11 +85,13 @@ export function useLegacyTimeline(blankTitle: string) {
     () =>
       library.items.map((m) => {
         const n = normalizeTimeline(scenarioOf(m));
-        return { id: m.id, title: n.title, tracks: n.tracks.length, duration: n.totalDuration };
+        return { id: m.id, title: n.title, tracks: n.tracks.length, duration: n.totalDuration, format: n.format, updatedAt: m.updatedAt, timeline: n };
       }),
     [library.items]
   );
   const [selectedIdx, setSelectedIdx] = useState(0);
+  /** The Montage tab opens on the dashboard; a montage opened from it shows the editor. */
+  const [editing, setEditing] = useState(false);
   const [time, setTime] = useState(0);
   const [sessionKey, setSessionKey] = useState(0);
   const [voiceProfiles, setVoiceProfiles] = useState<Record<string, CharacterVoiceProfile>>(readLocalVoiceProfiles);
@@ -185,17 +193,27 @@ export function useLegacyTimeline(blankTitle: string) {
 
   const switchMontage = useCallback(
     (id: string) => {
-      if (id === libraryNow.current.currentId || !libraryNow.current.items.some((m) => m.id === id)) return;
+      if (!libraryNow.current.items.some((m) => m.id === id)) return;
+      setEditing(true);
+      if (id === libraryNow.current.currentId) return;
       setLibrary((lib) => ({ ...lib, currentId: id }));
       freshSession();
     },
     [freshSession]
   );
 
-  const newMontage = useCallback(() => {
-    setLibrary((lib) => addBlankMontage(lib, blankTitle));
-    freshSession();
-  }, [blankTitle, freshSession]);
+  /** A new empty montage in the format picked on the dashboard, opened in the editor. */
+  const newMontage = useCallback(
+    (format?: VideoFormatId) => {
+      setLibrary((lib) => addBlankMontage(lib, blankTitle, format));
+      freshSession();
+      setEditing(true);
+    },
+    [blankTitle, freshSession]
+  );
+
+  const openDashboard = useCallback(() => setEditing(false), []);
+  const openEditor = useCallback(() => setEditing(true), []);
 
   /**
    * Deletes a montage and the voices only it spoke (every engine and voice they were made in).
@@ -320,8 +338,27 @@ export function useLegacyTimeline(blankTitle: string) {
       const id = entry.id;
       setLibrary((lib) => ({ ...lib, currentId: id }));
       freshSession();
+      setEditing(true);
       const rebuilt = normalizeTimeline(scenarioOf(entry));
       return { scenarioId, title: rebuilt.title, tracks: rebuilt.tracks.length, duration: rebuilt.totalDuration };
+    },
+    [freshSession]
+  );
+
+  /**
+   * A film written elsewhere (an agent's, already checked by `parseTimelineJson`) joins the list
+   * as a NEW montage, first and current, opened in the editor. The montage open before is kept
+   * as it was: this never goes through `setScenario`, which writes into the current montage.
+   */
+  const importMontage = useCallback(
+    (film: ScenarioTimeline) => {
+      // Built outside the updater: its id is the answer, and an updater may run twice
+      const entry = newMontageEntry(film);
+      setLibrary((lib) => withNewMontage(lib, entry));
+      freshSession();
+      setEditing(true);
+      const norm = normalizeTimeline(film);
+      return { montageId: entry.id, title: norm.title, tracks: norm.tracks.length, duration: norm.totalDuration };
     },
     [freshSession]
   );
@@ -343,6 +380,18 @@ export function useLegacyTimeline(blankTitle: string) {
     audioRef,
     sessionKey,
     loadScenario,
+    importMontage,
+    editing,
+    openEditor,
+    openDashboard,
+    /** What the dashboard shows and does. */
+    dashboard: {
+      montages,
+      currentMontageId: library.currentId,
+      onOpen: switchMontage,
+      onNew: newMontage,
+      onDelete: deleteMontage,
+    },
     snapshot,
     speakAllActionRef,
     /** Props of TimelineStudio, except `studioSpec` and `t`. */
@@ -369,11 +418,7 @@ export function useLegacyTimeline(blankTitle: string) {
       tlDiagRef,
       backdropVideo,
       onBackdropVideo,
-      montages,
-      currentMontageId: library.currentId,
-      onSwitchMontage: switchMontage,
-      onNewMontage: newMontage,
-      onDeleteMontage: deleteMontage,
+      onOpenDashboard: openDashboard,
     },
   };
 }

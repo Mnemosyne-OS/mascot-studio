@@ -9,16 +9,20 @@ import { mascotStudioAgentHandlers, type LookPatch, type StudioDoor, type Studio
 import { FurStage } from './components/Stages';
 import { shrinkImage } from './components/shrinkImage';
 import type { FurPuppet } from './engines/furPuppet';
-import { sdk } from './host';
+import { requestWindowMode, sdk } from './host';
 import { useI18n } from './i18n/useI18n';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { IconFilm, IconGrid, IconStudio, KraboLogo } from './Icons';
 import { allowHostWrites, defaultCast, hasLocalCopy, hostWritesAllowed, localCastUnconfirmed, readHostCopy, readLocalCast, saveCast, watchHostSaves } from './model/castStore';
 import { createFurCharacter, duplicateCharacter, newId, shapePatch, updateCharacter, type Character, type FurConfig } from './model/characters';
 import type { CharacterVoiceProfile } from './voiceProfiles';
+import { MontageDashboard } from './montage/MontageDashboard';
 import { studioSpecOf, useLegacyTimeline } from './montage/useLegacyTimeline';
 import TimelineStudio from './TimelineStudio';
 import { UpdateNotice } from './UpdateNotice';
+import { StudioFar } from './far/StudioFar';
+import { decideFar } from './far/farModel';
+import { onHostConfig } from './sdk/mnemo-sdk';
 import { CharacterView } from './views/CharacterView';
 import { DeckView } from './views/DeckView';
 import { fetchHostVoiceCatalog, type HostVoiceCatalog } from './voiceEngine';
@@ -79,6 +83,23 @@ function ThumbMaker({ pending, onThumb }: { pending: Character[]; onThumb: (id: 
 
 export default function App(): JSX.Element {
   const { t, lang } = useI18n();
+  // Distance view (far/farModel): the zoom can only be learned from the host,
+  // and an unknown zoom keeps the normal view.
+  const [zoom, setZoom] = useState<number | undefined>(undefined);
+  const [far, setFar] = useState(false);
+  useEffect(
+    () =>
+      onHostConfig(
+        (cfg) => {
+          const z = cfg.zoom;
+          if (typeof z !== 'number') return;
+          setZoom(z);
+          setFar((wasFar) => decideFar(z, wasFar));
+        },
+        { apply: false }
+      ),
+    []
+  );
   const [cast, setCast] = useState<Character[]>(readLocalCast);
   const [view, setView] = useState<ViewId>('deck');
   const [selectedId, setSelectedId] = useState<string>(() => readLocalCast()[0]?.id ?? 'chubi');
@@ -204,8 +225,8 @@ export default function App(): JSX.Element {
   const toMontage = () => setView('montage');
 
   // The agent door reads and writes the latest state through refs
-  const live = useRef({ cast, view, selectedId, catalog, snapshot: timeline.snapshot, loadScenario: timeline.loadScenario });
-  live.current = { cast, view, selectedId, catalog, snapshot: timeline.snapshot, loadScenario: timeline.loadScenario };
+  const live = useRef({ cast, view, selectedId, catalog, snapshot: timeline.snapshot, loadScenario: timeline.loadScenario, importMontage: timeline.importMontage, openEditor: timeline.openEditor });
+  live.current = { cast, view, selectedId, catalog, snapshot: timeline.snapshot, loadScenario: timeline.loadScenario, importMontage: timeline.importMontage, openEditor: timeline.openEditor };
 
   const doorRef = useRef<StudioDoor | null>(null);
   doorRef.current = {
@@ -273,11 +294,19 @@ export default function App(): JSX.Element {
       setView('montage');
       return out;
     },
+    importMontage: (film) => {
+      const out = live.current.importMontage(film);
+      setView('montage');
+      return out;
+    },
     openView: (v, id) => {
       if (id) setSelectedId(id);
+      // The agent's montage is the editor of the current montage, never the dashboard
+      if (v === 'montage') live.current.openEditor();
       setView(v);
     },
     generateVoices: async () => {
+      live.current.openEditor();
       setView('montage');
       const until = Date.now() + MONTAGE_WAIT_MS;
       while (!timeline.speakAllActionRef.current && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
@@ -297,6 +326,7 @@ export default function App(): JSX.Element {
         setVoice: (...a) => door().setVoice(...a),
         addLine: (...a) => door().addLine(...a),
         loadScenario: (id) => door().loadScenario(id),
+        importMontage: (film) => door().importMontage(film),
         openView: (v, id) => door().openView(v, id),
         generateVoices: () => door().generateVoices(),
       })
@@ -314,7 +344,7 @@ export default function App(): JSX.Element {
   ];
 
   return (
-    <div className="app">
+    <div className={far ? 'app is-far' : 'app'}>
       <header className="topbar">
         <span className="brand">
           <KraboLogo size={22} />
@@ -348,7 +378,12 @@ export default function App(): JSX.Element {
             t={t}
           />
         )}
-        {view === 'montage' && <TimelineStudio key={timeline.sessionKey} {...timeline.props} studioSpec={studioSpecOf(selected?.vector)} cast={cast} onCastVoice={onCastVoice} t={t} />}
+        {view === 'montage' &&
+          (timeline.editing ? (
+            <TimelineStudio key={timeline.sessionKey} {...timeline.props} studioSpec={studioSpecOf(selected?.vector)} cast={cast} onCastVoice={onCastVoice} t={t} />
+          ) : (
+            <MontageDashboard {...timeline.dashboard} t={t} />
+          ))}
       </main>
       {askDelete && selected && (
         <ConfirmDialog
@@ -362,6 +397,9 @@ export default function App(): JSX.Element {
       {view === 'deck' && <ThumbMaker pending={pendingThumbs} onThumb={onThumb} />}
       {/* The montage's audio file plays here, so it keeps playing across tabs */}
       <audio ref={timeline.audioRef} hidden />
+      {far && typeof zoom === 'number' && (
+        <StudioFar zoom={zoom} cast={cast} selectedId={selected?.id ?? ''} onView={setView} onOpen={open} onFullscreen={() => requestWindowMode('max')} t={t} />
+      )}
     </div>
   );
 }

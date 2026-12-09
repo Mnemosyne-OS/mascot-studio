@@ -17,6 +17,7 @@ import {
   FUR_SCENARIOS,
   FUR_SHAPES,
   mergeCast,
+  randomFur,
   styleOf,
   toggleIn,
   updateCharacter,
@@ -97,5 +98,32 @@ describe('every id shown on screen has a label', () => {
       expect(ids.filter((k) => !(k in WRITTEN[lang])), lang).toEqual([]);
       expect(ids.every((k) => WRITTEN[lang][k as Key].trim().length > 0)).toBe(true);
     }
+  });
+});
+
+describe('randomFur', () => {
+  it('draws a whole look from the stage choices and keeps the render and the light', () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const a = randomFur(rand, { render: 'cartoon', night: 2 });
+    const b = randomFur(rand, { render: 'cartoon', night: 2 });
+    expect(a).not.toEqual(b);
+    for (const look of [a, b]) {
+      expect(look.render).toBe('cartoon');
+      expect(look.night).toBe(2);
+      expect(look.costume).toBe('aucun');
+      expect(FUR_SHAPES).toContain(look.shape);
+      expect(FUR_EYES).toContain(look.eyeStyle);
+      expect(FUR_EARS).toContain(look.ears);
+      expect(look.mouth).not.toBe('aucune');
+      expect(Number(look.earX)).toBeGreaterThanOrEqual(0.4);
+      expect(Number(look.earX)).toBeLessThanOrEqual(0.7);
+    }
+  });
+
+  it('never reads past a list, even when the dice gives its highest value', () => {
+    const look = randomFur(() => 0.9999999);
+    expect(FUR_SHAPES).toContain(look.shape);
+    expect(look.render).toBe('fourrure');
   });
 });

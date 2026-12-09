@@ -429,45 +429,26 @@
 
 /* Premiere-style NLE Timeline Workspace */
 .ms-nle-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  /* Bar, stage (with its floating palettes), the line that resizes the timeline, the timeline.
+     Nothing scrolls the whole montage: each part keeps its own scroll (style-cartouche §10) */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) 10px var(--dock-h, 300px);
   width: 100%;
-  /* One scroll for the whole montage; the timeline below stays pinned to its bottom edge */
   height: 100%;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
-.ms-nle-top {
-  flex: none;
-  display: grid;
-  grid-template-columns: 220px minmax(280px, 1fr) 296px;
-  gap: 10px;
-  align-items: start;
-}
-
-.ms-nle-sidebar,
-.ms-nle-inspector {
-  max-height: 390px;
-}
-
+/* The stage takes the room it has (its viewer is a size container), never a guess from 100vh */
 .ms-nle-stage {
-  width: 100%;
-  max-width: min(640px, max(284px, calc((100vh - 570px) * 16 / 9)));
-  margin: 0 auto;
   aspect-ratio: 16 / 9;
-  min-height: 180px;
-  max-height: none;
 }
 
 .ms-nle-stage.fmt-9-16 {
-  max-width: min(228px, max(90px, calc((100vh - 570px) * 9 / 16)));
   aspect-ratio: 9 / 16;
 }
 
 .ms-nle-stage.fmt-1-1 {
-  max-width: min(360px, max(160px, calc(100vh - 570px)));
   aspect-ratio: 1 / 1;
 }
 
@@ -520,22 +501,23 @@
 }
 
 .ms-nle-dock {
-  padding: 8px 10px;
+  padding: 6px 10px 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: none;
+  gap: 6px;
+  min-height: 0;
   min-width: 0;
   max-width: 100%;
-  /* Always in sight, whatever the screen's height: what scrolls passes behind it */
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  order: 2;
-  flex: none;
+  overflow: hidden;
   background-color: var(--bg-panel, #17151f);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 -8px 18px rgba(0, 0, 0, 0.28);
+}
+
+/* Lanes past the timeline's height scroll inside it, headers and lanes together */
+.ms-nle-dock .ms-nle-tracks {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
 }
 
 .ms-nle-toolbar {
@@ -1161,6 +1143,161 @@
   white-space: nowrap;
 }
 
+/* The selected clip's path on the stage: dashed line A -> B, entrance at A, exit at B */
+.ms-stage-path {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+  color: var(--accent, #8b5cf6);
+  overflow: visible;
+}
+
+.ms-stage-path-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 9 7;
+  filter: drop-shadow(0 0 2px var(--bg-void, #0b0914));
+}
+
+.ms-stage-path-line.head,
+.ms-stage-path-line.speed {
+  stroke-dasharray: none;
+}
+
+.ms-stage-path-line.ghost {
+  opacity: 0.45;
+  stroke-dasharray: 3 6;
+}
+
+.ms-stage-path-tag rect {
+  fill: var(--bg-panel, #171226);
+  stroke: var(--border-subtle, rgba(255, 255, 255, 0.12));
+  opacity: 0.92;
+}
+
+.ms-stage-path-handle {
+  pointer-events: all;
+  cursor: grab;
+  fill: var(--bg-panel, #171226);
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+.ms-stage-path-handle.start {
+  fill: currentColor;
+  stroke: var(--bg-panel, #171226);
+}
+
+.ms-stage-path-handle.ghost {
+  opacity: 0.55;
+  stroke-dasharray: 3 3;
+}
+
+.ms-stage-path-handle:active {
+  cursor: grabbing;
+}
+
+/* Position palette: path, entrance and exit as drawn tiles */
+.ms-move-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.ms-move-row {
+  display: grid;
+  gap: 4px;
+}
+
+.ms-move-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ms-move-tile {
+  position: relative;
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.05));
+  color: var(--text-secondary, #c9c4ba);
+  cursor: pointer;
+}
+
+.ms-move-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ms-move-tile:hover::after {
+  opacity: 0.08;
+}
+
+.ms-move-tile:focus-visible {
+  outline: 3px solid var(--accent, #8b5cf6);
+  outline-offset: 2px;
+}
+
+.ms-move-tile.chosen {
+  color: var(--accent, #8b5cf6);
+  background: var(--accent-soft, rgba(139, 92, 246, 0.16));
+  border-color: color-mix(in srgb, var(--accent, #8b5cf6) 55%, transparent);
+}
+
+/* A gesture a rule keeps off this clip: greyed out, the reason in its tooltip */
+.ms-move-tile:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.ms-move-tile:disabled:hover::after {
+  opacity: 0;
+}
+
+/* What went wrong with a clip's gesture, under the Gesture row and the line */
+.ms-move-warn {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--accent-danger-text, #d0503f);
+}
+
+/* Motions palette: three groups (path, entrance, exit), smaller tiles */
+.ms-motion-groups {
+  display: grid;
+  gap: 6px;
+}
+
+.ms-motion-group {
+  display: grid;
+  gap: 3px;
+}
+
+.ms-pal .ms-motion-tile {
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+}
+
+.ms-pal .ms-motion-tile canvas {
+  width: 44px;
+  height: 44px;
+}
+
 /* Miniature Visual Tiles + Designed Tooltips (no verbose text clutter) */
 .ms-mini-grid {
   display: flex;
@@ -1202,6 +1339,51 @@
   height: 30px;
   object-fit: contain;
   pointer-events: none;
+}
+
+/* Animated visuals of other cartridges (Pixel FX sheets), montage/SheetPalette.tsx */
+.ms-sheet-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-sheet-head {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ms-sheet-source {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ms-sheet-source h3 {
+  margin: 0;
+}
+
+.ms-mini-tile.ms-sheet-tile {
+  width: 46px;
+  height: 46px;
+  min-height: 46px;
+}
+
+.ms-mini-tile.ms-sheet-tile canvas {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.ms-sheet-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted, #9a958c);
+}
+
+.ms-sheet-note.err {
+  color: var(--accent-danger-text, #d0503f);
 }
 
 /* Designed tooltip pill via data-tooltip */
@@ -1456,13 +1638,10 @@
 
 @media (max-width: 1040px) {
   .ms-layout,
-  .ms-nle-top,
   .ms-motion-stage {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ms-panel,
-  .ms-nle-sidebar,
-  .ms-nle-inspector {
+  .ms-panel {
     max-height: none;
   }
 }
@@ -1480,4 +1659,931 @@
   .ms-nle-placement {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ── Montage workspace (2026-12-08): icon bar, stage with its transport, floating palettes,
+   the line that resizes the timeline. Colours come from the app's theme (style-cartouche §0) ── */
+.ms-ws-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 0 8px;
+  min-width: 0;
+}
+
+.ms-ws-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ms-ws-left {
+  flex: 1 1 220px;
+  flex-wrap: nowrap;
+}
+
+.ms-ws-title {
+  flex: 1 1 auto;
+  min-width: 100px;
+  max-width: 340px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary, #f4f1ea);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ms-ws-title:hover {
+  border-color: var(--border-subtle, rgba(255, 255, 255, 0.1));
+}
+
+.ms-ws-title:focus-visible {
+  outline: 3px solid var(--accent, #8b5cf6);
+  outline-offset: 2px;
+}
+
+.ms-ws-backdrop {
+  max-width: 190px;
+}
+
+.ms-ws-bar .segmented button.icon-btn {
+  padding: 4px 6px;
+  min-width: 30px;
+}
+
+.ms-ws-voices {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted, #9a958c);
+}
+
+.ms-swatch {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--border-focus, rgba(255, 255, 255, 0.24));
+}
+
+.ms-swatch.bg-checker {
+  background-color: var(--bg-panel, #222);
+  background-image: linear-gradient(45deg, var(--text-muted, #888) 25%, transparent 25%, transparent 75%, var(--text-muted, #888) 75%);
+  background-size: 7px 7px;
+}
+
+.ms-swatch.bg-dark {
+  background: var(--brain-ground, #0b0914);
+}
+
+.ms-swatch.bg-white {
+  background: var(--lightbox-light, #ffffff);
+}
+
+.ms-swatch.bg-chroma {
+  background: var(--chroma-green, #00e640);
+}
+
+.ms-menu-wrap {
+  position: relative;
+}
+
+.ms-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  min-width: 210px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid var(--border-focus, rgba(255, 255, 255, 0.16));
+  background: var(--bg-panel, #17151f);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-void, #000) 60%, transparent);
+}
+
+.ms-menu button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary, #f4f1ea);
+  font-size: 13px;
+  text-align: left;
+}
+
+.ms-menu button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.ms-menu button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.ms-menu button:disabled:hover {
+  background: transparent;
+}
+
+/* The lane's right-click menu, placed at the pointer */
+.ms-lane-menu {
+  position: fixed;
+  right: auto;
+  z-index: 1000;
+  min-width: 240px;
+}
+
+/* The stage area: palettes float over it, inside it, never over the timeline */
+.ms-ws {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  container-type: size;
+}
+
+.ms-viewer {
+  --ar: 1.7778;
+  /* The stage's width: the whole room, less the transport bar under it */
+  --stage-w: min(calc(100cqw - 24px), calc((100cqh - 64px) * var(--ar)));
+  position: absolute;
+  inset: 0;
+  /* Room left to docked open palettes, as long as the stage keeps 440 px; narrower, they float over it */
+  left: max(0px, min(var(--room-l, 0px), calc((100% - 440px) / 2)));
+  right: max(0px, min(var(--room-r, 0px), calc((100% - 440px) / 2)));
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+}
+
+.ms-viewer.fmt-9-16 {
+  --ar: 0.5625;
+}
+
+.ms-viewer.fmt-1-1 {
+  --ar: 1;
+}
+
+.ms-viewer .ms-nle-stage {
+  flex: none;
+  width: var(--stage-w);
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+}
+
+.ms-transport {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max(var(--stage-w), min(440px, calc(100cqw - 24px)));
+  height: 36px;
+  padding: 0 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-panel, #17151f);
+}
+
+.ms-transport .ms-play {
+  min-width: 34px;
+}
+
+input.ms-scrub[type='range'] {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 60px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.ms-transport .ms-nle-timecode {
+  flex: none;
+  font-size: 11.5px;
+}
+
+/* Full view: the stage and its transport fill the window (or the screen) */
+.ms-viewer.full {
+  position: fixed;
+  inset: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: var(--lightbox-veil, rgba(6, 7, 10, 0.94));
+}
+
+.ms-viewer:fullscreen {
+  background: var(--lightbox-veil, #06070a);
+}
+
+.ms-viewer.full .ms-nle-stage {
+  border-color: transparent;
+}
+
+.ms-ws-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 30;
+  transform: translateX(-50%);
+  max-width: min(600px, calc(100% - 24px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-ws-code {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  z-index: 30;
+  transform: translateX(-50%);
+  width: min(680px, calc(100% - 24px));
+  max-height: calc(100% - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+}
+
+.ms-ws-code > button {
+  align-self: flex-end;
+}
+
+.ms-ws-code .ms-code {
+  margin: 0;
+  overflow: auto;
+  min-height: 0;
+}
+
+/* A floating palette */
+.ms-pal {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100cqh - 12px);
+  max-width: calc(100cqw - 20px);
+  border-radius: 12px;
+  border: 1px solid var(--border-focus, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--bg-panel, #17151f) 96%, transparent);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-void, #000) 55%, transparent);
+}
+
+.ms-rail {
+  position: absolute;
+  top: 10px;
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--bg-panel, #17151f) 92%, transparent);
+}
+
+.ms-rail.left {
+  left: 6px;
+}
+
+.ms-rail.right {
+  right: 6px;
+}
+
+.ms-rail-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.ms-rail-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.ms-rail-btn.chosen {
+  background: var(--accent-soft, rgba(139, 92, 246, 0.18));
+  border-color: color-mix(in srgb, var(--accent, #8b5cf6) 55%, transparent);
+  color: var(--accent, #8b5cf6);
+}
+
+.ms-rail-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.ms-pal-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.ms-pal-head:active {
+  cursor: grabbing;
+}
+
+.ms-pal-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ms-pal-icon {
+  display: grid;
+  place-items: center;
+  color: var(--accent, #8b5cf6);
+}
+
+.ms-pal-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-nle-drawer.embedded {
+  padding: 0;
+  order: initial;
+}
+
+/* The characters palette: one icon per character, its name on hover */
+.ms-drawer-strip.icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 6px;
+}
+
+.ms-drawer-strip.icons .ms-drawer-card {
+  width: auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+}
+
+.ms-drawer-strip.icons .ms-drawer-card img {
+  width: 30px;
+  height: 30px;
+}
+
+.ms-nle-drawer.embedded .ms-motion-stage {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The line between the stage and the timeline: drag it down to lower the timeline */
+.ms-splitter {
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.ms-splitter span {
+  width: 52px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-focus, rgba(255, 255, 255, 0.2));
+}
+
+.ms-splitter:hover span,
+.ms-splitter:focus-visible span {
+  background: var(--accent, #8b5cf6);
+}
+
+.ms-splitter:focus-visible {
+  outline: 3px solid var(--accent, #8b5cf6);
+  outline-offset: -3px;
+}
+
+input.ms-zoom[type='range'] {
+  flex: none;
+  width: 92px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+/* ── Montage dashboard ── */
+.ms-dash {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 2px 16px;
+}
+
+.ms-dash-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.ms-dash-head h1 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ms-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.ms-dash-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 196px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.04));
+  overflow: hidden;
+}
+
+.ms-dash-card:hover {
+  border-color: var(--border-focus, rgba(255, 255, 255, 0.22));
+}
+
+.ms-dash-card.chosen {
+  border-color: color-mix(in srgb, var(--accent, #8b5cf6) 55%, transparent);
+}
+
+.ms-dash-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-dash-frame {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: var(--bg-panel, #17151f);
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--text-primary, #fff) 6%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--text-primary, #fff) 6%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--text-primary, #fff) 6%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--text-primary, #fff) 6%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.ms-dash-still {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+}
+
+.ms-dash-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ms-dash-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.ms-dash-trash {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  opacity: 0;
+  background: var(--bg-panel, #17151f);
+}
+
+.ms-dash-card:hover .ms-dash-trash,
+.ms-dash-trash:focus-visible {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .ms-dash-trash {
+    opacity: 1;
+  }
+}
+
+.ms-dash-new {
+  border-style: dashed;
+}
+
+.ms-dash-new-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary, #c9c4ba);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ms-dash-plus {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent, #8b5cf6) 55%, transparent);
+  background: var(--accent-soft, rgba(139, 92, 246, 0.18));
+  color: var(--accent, #8b5cf6);
+}
+
+.ms-dash-plus svg {
+  width: 20px;
+  height: 20px;
+}
+
+.ms-dash-formats {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.ms-dash-formats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.ms-dash-format-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ms-dash-format {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+  background: var(--bg-panel, #17151f);
+  color: var(--text-primary, #f4f1ea);
+  cursor: pointer;
+}
+
+.ms-dash-format:hover {
+  border-color: var(--accent, #8b5cf6);
+  background: var(--accent-soft, rgba(139, 92, 246, 0.18));
+}
+
+.ms-dash-format span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ms-dash-format small {
+  font-size: 11px;
+}
+
+/* A narrow window: the bar keeps two rows, title and actions first, then the look of the stage */
+@container (max-width: 640px) {
+  .ms-ws-bar {
+    gap: 6px;
+  }
+  .ms-ws-left {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .ms-ws-right {
+    flex-wrap: nowrap;
+  }
+  .ms-ws-bar > .ms-ws-group:not(.ms-ws-left):not(.ms-ws-right) {
+    order: 3;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+  }
+  .ms-ws-backdrop {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+/* Export dialog: one row per setting, tiles chosen in the accent (style-cartouche §2) */
+.confirm.ms-export {
+  width: min(480px, calc(100vw - 32px));
+  gap: 12px;
+}
+.ms-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ms-export-label {
+  flex: 0 0 88px;
+  font-size: 12px;
+  color: var(--text-muted, #9a958c);
+}
+.ms-export-mb {
+  width: 76px;
+  height: 28px;
+  font-size: 12px;
+}
+.ms-export-facts,
+.ms-export-warn {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted, #9a958c);
+}
+.ms-export-warn {
+  color: var(--accent-danger-text, #ff7b7b);
+}
+
+/* Music source buttons: icons only, the name is in the tooltip */
+.ms-nle-file-btn.ms-icon-only {
+  width: 32px;
+  min-width: 32px;
+  padding: 4px;
+}
+.ms-nle-music-src {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-info-text, #8cbfff);
+  cursor: pointer;
+}
+
+/* MusicLoop loops picker */
+.confirm.ms-loops {
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 64px));
+  gap: 8px;
+}
+.ms-loops-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ms-loops-head h2 {
+  margin: 0;
+}
+.ms-loops-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #9a958c);
+  cursor: pointer;
+}
+.ms-loops-list {
+  overflow: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ms-loops-group {
+  margin: 4px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #9a958c);
+}
+.ms-loops-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary, #e8e4dc);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-loops-row > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-loops-row:hover:not(:disabled) {
+  background: var(--accent-soft, rgba(139, 92, 246, 0.14));
+  border-color: color-mix(in srgb, var(--accent, #8b5cf6) 55%, transparent);
+}
+.ms-loops-row:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.ms-loops-tag {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted, #9a958c);
+}
+.ms-loops-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted, #9a958c);
+}
+.ms-drawer-music-src {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* The seconds ruler and its corner stay on top while the lanes scroll down (--nle-sy, set on scroll) */
+.ms-nle-ruler,
+.ms-nle-corner {
+  position: relative;
+  /* Under the playhead (6), over the clips */
+  z-index: 5;
+  transform: translateY(var(--nle-sy, 0px));
+  background:
+    linear-gradient(var(--bg-surface, rgba(255, 255, 255, 0.03)), var(--bg-surface, rgba(255, 255, 255, 0.03))),
+    var(--bg-panel, #17151f);
+}
+
+/* The mixer: one vertical fader per sound track, over the transport bar */
+.ms-mixer {
+  position: relative;
+  display: inline-flex;
+}
+.ms-mixer-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: var(--bg-panel, #17151f);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.ms-mixer-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+}
+.ms-mixer-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 20px;
+  height: 120px;
+  accent-color: var(--accent, #8b7cf6);
+  cursor: pointer;
+}
+.ms-mixer-val {
+  font-size: 12px;
+  color: var(--text-secondary, #c9c4d6);
+}
+.ms-mixer-name {
+  font-size: 12px;
+  color: var(--text-muted, #8a8499);
+}
+
+/* The "add an FX sound" list, under its toolbar button */
+.ms-fxpick {
+  position: relative;
+  display: inline-flex;
+}
+.ms-fxpick-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 1fr));
+  gap: 4px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: var(--bg-panel, #17151f);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.ms-fxpick-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary, #f2eff8);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-fxpick-item:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.ms-fxpick-item:focus-visible {
+  outline: 3px solid var(--accent, #8b7cf6);
+  outline-offset: 2px;
+}
+.ms-fxpick-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* A sound's card with its listen / stop button beside it */
+.ms-drawer-cardrow {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.ms-drawer-play {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.04));
+  color: var(--text-primary, #e9e7e2);
+  cursor: pointer;
+}
+.ms-drawer-play:hover {
+  border-color: var(--border-focus, rgba(255, 255, 255, 0.28));
+}
+.ms-drawer-play[aria-pressed='true'] {
+  border-color: var(--accent, #8b5cf6);
+  background: var(--accent-soft, rgba(139, 92, 246, 0.2));
+}
+.ms-drawer-play:focus-visible {
+  outline: 3px solid var(--accent, #8b5cf6);
+  outline-offset: 2px;
 }

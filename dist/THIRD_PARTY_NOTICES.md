@@ -1,18 +1,20 @@
-# Third-Party Audio Assets (CC0-1.0 Public Domain)
+# Third-Party Audio Assets (CC0-1.0 and public domain)
 
 All bundled sound effects (`audio/sfx/*.ogg`) and background bass/groove music loops
-(`audio/music/*.ogg`) were sourced from verified **CC0 1.0 Universal (Public Domain)**
-collections on GitHub and normalized locally with FFmpeg:
+(`audio/music/*.ogg`) are under **CC0 1.0 Universal** or in the **public domain**, as listed
+file by file below, and were normalized locally with FFmpeg:
 
 ## Sound Effects (`audio/sfx/`)
-- `explosion.ogg` — `freesound.org/189779__unfa__big-boom.flac` (from `SoundSafari/CC0-1.0-Music`, CC0-1.0)
-- `rain.ogg` — `freesound.org/507902__inuetc__heavy-rain-sound-inu-etc.mp3` (from `SoundSafari/CC0-1.0-Music`, CC0-1.0)
-- `lightning.ogg` — `100-cc0-sfx-2/sfx100v2_thunder_01.ogg` (from `lavenderdotpet/CC0-Public-Domain-Sounds`, CC0-1.0)
-- `fire.ogg` — `80-CC0-RPG-SFX/spell_fire_03.ogg` + `spell_fire_04.ogg` (from `lavenderdotpet/CC0-Public-Domain-Sounds`, CC0-1.0)
-- `sun.ogg` — `freesound.org/702033__sqj13__music-chime.wav` (from `SoundSafari/CC0-1.0-Music`, CC0-1.0)
-- `snow.ogg` — `freesound.org/405545__raclure__stormwind-ambient-music-loop.wav` (from `SoundSafari/CC0-1.0-Music`, CC0-1.0)
-- `sparkles.ogg` — `freesound.org/578803__nomiqbomi__sparkle.mp3` (from `SoundSafari/CC0-1.0-Music`, CC0-1.0)
-- `matrix.ogg` — `BB_2HTC Samples Vol 4/Loops/2022-01-26 The Future is Black and White - Arp Loop.wav` (from `lavenderdotpet/CC0-Public-Domain-Sounds`, CC0-1.0)
+Replaced on 2026-12-08: the earlier set was too loud and harsh. Each sound below was trimmed or
+looped, high-passed at 70 Hz and levelled (RMS -24 to -35 dBFS, peaks at -6 dBFS or lower).
+- `explosion.ogg` — "Dull explosion" by qubodup (opengameart.org/content/dull-explosion, CC0) + "Comic, vanishing - magic trick" by stephan (commons.wikimedia.org/wiki/File:Comic_vanishing_magic_trick.ogg, public domain, PDsounds)
+- `rain.ogg` — "Rain on Window Loop" by alxl (opengameart.org/content/rain-on-window-loop, taken under its CC0 option)
+- `sun.ogg` — "Bell Arpeggio 24" by cynicmusic (opengameart.org/content/bell-arpeggio-24, CC0)
+- `lightning.ogg` — "Tonitrus" by Mysid (commons.wikimedia.org/wiki/File:Tonitrus.ogg, public domain)
+- `fire.ogg` — "Fireplace Sound loop" by pagdev (opengameart.org/content/fireplace-sound-loop, CC0)
+- `snow.ogg` — "wind1" by lukerustltd (opengameart.org/content/wind1, CC0) + "Windglockenspiel.Koshi" by Membeth (commons.wikimedia.org/wiki/File:Windglockenspiel.Koshi.ogg, CC0)
+- `sparkles.ogg` — "Gem collect SFX" (gem-gather-stereo-reverb) by bobjt (opengameart.org/content/gem-collect-sfx, CC0)
+- `matrix.ogg` — Kenney "Sci-Fi Sounds", computerNoise_000 (kenney.nl/assets/sci-fi-sounds, CC0)
 
 ## Background Bass & Groove Loops (`audio/music/`)
 - `bass-cartoon.ogg` — `freepd.com/A Good Bass for Gambling.mp3` (from `SoundSafari/CC0-1.0-Music`, CC0-1.0)

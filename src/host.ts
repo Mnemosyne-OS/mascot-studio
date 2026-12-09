@@ -15,6 +15,35 @@ export const sdk = new MnemoCartridgeSDK(PLUGIN_ID);
 
 export const inHost = (): boolean => window.parent !== window;
 
+/** The host's origin, as the SDK resolves it (it does not export it). */
+function hostOrigin(): string {
+  const usable = (o: string | null | undefined): o is string => !!o && o !== 'null' && o !== 'file://';
+  try {
+    const ao = window.location.ancestorOrigins?.[0];
+    if (usable(ao)) return ao;
+  } catch (err) {
+    console.warn('[mascot-studio] ancestor origin not read:', err);
+  }
+  try {
+    if (document.referrer) {
+      const o = new URL(document.referrer).origin;
+      if (usable(o)) return o;
+    }
+  } catch (err) {
+    console.warn('[mascot-studio] referrer origin not read:', err);
+  }
+  return '*';
+}
+
+/**
+ * Asks the board to show this window fullscreen ('max') or back ('normal').
+ * The host hears it from this frame only (infinity-edition hooks/useCartridgeWindowMode).
+ */
+export function requestWindowMode(mode: 'max' | 'normal'): void {
+  if (!inHost()) return;
+  window.parent.postMessage({ type: 'MNEMO_WINDOW_MODE', pluginId: PLUGIN_ID, mode }, hostOrigin());
+}
+
 export const NAME_TRIES = 20;
 export const WRITE_TIMEOUT_MS = 30_000;
 /** The app's copy is a small JSON: past this, the call is treated as failed (the SDK default is minutes). */
@@ -184,3 +213,7 @@ export async function showInFolder(filePath: string): Promise<void> {
     throw new Error(res.error || 'OPEN_FAILED');
   }
 }
+
+/** The bridge as a plain function, for modules that take it injected (montage/loopLibrary.ts). */
+export const hostInvoke = <T,>(action: string, payload?: unknown, timeoutMs?: number): Promise<T> =>
+  sdk.invoke<T>(action, payload, timeoutMs);

@@ -8,12 +8,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react';
 import {
   BACKGROUNDS,
-  ENTRANCES,
   EXPRESSIONS,
   FX_EFFECTS,
   MASCOTS,
   MUSIC_TRACKS,
-  PROPS,
   STAGE_PROPS,
   STYLES,
   THEMES,
@@ -38,6 +36,8 @@ import {
   splitTimelineBeatAt,
   createFxAudioPlayer,
   createMusicPlayer,
+  createSpeakerGuard,
+  normalizeMix,
   scheduleExportFxAudio,
   scheduleExportMusicAudio,
   type FxClip,
@@ -48,8 +48,11 @@ import {
   type StageClip,
   type TimelineEvaluation,
 } from '@mascot-engine';
+import { AudioMixer } from './montage/AudioMixer';
+import { FxPicker } from './montage/FxPicker';
 import {
   canvasToBase64Png,
+  hostInvoke,
   inHost,
   savePngInAppFolder,
   saveSvgInAppFolder,
@@ -76,41 +79,105 @@ import {
 } from './voiceProfiles';
 import { makeVoiceSignature, readCachedVoiceBuffer, writeCachedVoiceBuffer } from './voiceCache';
 import { FurStage } from './components/Stages';
-import { castActorId, castIdOf, castIdsIn, castVoiceProfile, FurActorRig } from './montage/castActors';
+import { castActorId, castIdOf, castIdsIn, castVoiceProfile, clipFur, FurActorRig } from './montage/castActors';
+import { lightKeysOf } from './model/lights';
+import { LightsEditor } from './views/LightsEditor';
 import { drawVideoCover, syncBackdropVideo, whenVideoReady, type BackdropVideo } from './montage/backdropVideo';
-import type { MontageSummary } from './montage/useLegacyTimeline';
-import { ConfirmDialog } from './components/ConfirmDialog';
+import { FloatingPalette, type PalettePlace } from './components/FloatingPalette';
+import { PaletteRail, type RailItem } from './components/PaletteRail';
+import { usePaletteSet } from './components/paletteSet';
 import type { Character } from './model/characters';
 import {
+  FormatGlyph,
+  IconBack,
+  IconBeatAdd,
+  IconBox,
   IconCamera,
   IconChevronLeft,
   IconChevronRight,
+  IconClose,
   IconCode,
   IconCopy,
-  IconDownload,
   IconFilm,
+  IconFit,
   IconFolder,
+  IconFullscreen,
+  IconFullscreenExit,
+  IconLeaf,
+  IconHand,
+  IconImage,
+  IconLook,
   IconLoop,
   IconMic,
+  IconMore,
+  IconMotion,
+  IconMusic,
   IconPause,
   IconPlay,
-  IconPlus,
+  IconPosition,
+  IconRedo,
   IconRewind,
+  IconSave,
   IconScissors,
+  IconSliders,
+  IconPixelSprite,
+  IconSparkle,
+  IconTrackAdd,
   IconTrash,
+  IconUndo,
   IconUpload,
+  IconUsers,
+  IconVector,
   IconVolume,
   IconZoomIn,
   IconZoomOut,
+  IconCloseGap,
 } from './Icons';
 import {
   MIME_MASCOT_ASSET,
   MiniPropTile,
   TimelineAssetDrawer,
+  type AssetPanel,
   type DragAssetPayload,
   type MotionPreset,
+  type MoveStyleId,
+  presetOfPayload,
 } from './TimelineAssetDrawer';
 import type { Key } from './i18n/strings';
+import { MotionGlyph, type MotionGlyphKind } from './montage/MotionGlyph';
+import { GestureIssueNotes, GesturePicker } from './montage/GesturePicker';
+import { gestureGoesOn, gestureOverBeforeClip, gesturePlaysTwice, withGestureFitted } from './montage/gestureRules';
+import { StagePathOverlay } from './montage/StagePathOverlay';
+import { freeGaps, gapAt, gapsOf, rippleFollowers, type Gap, type Placed } from './montage/rippleGaps';
+import { createPortal } from 'react-dom';
+import {
+  allKeys,
+  copyGroup,
+  deleteGroup,
+  groupStarts,
+  moveGroup as moveClipGroup,
+  pasteGroup,
+  selKey,
+  type ClipGroup,
+  type SelKey,
+  type SelLane,
+} from './montage/multiSelect';
+import { ExportDialog } from './montage/ExportDialog';
+import { LoopPicker } from './montage/LoopPicker';
+import { SheetPalette, type SheetSourcesState } from './montage/SheetPalette';
+import { isSheetProp, listSheetSources, sheetClipSeconds, sheetLabel, sheetMetaOfProp } from './montage/sheetLibrary';
+import { SheetStore, drawSheetStageProp } from './montage/sheetStage';
+import {
+  AUDIO_BPS,
+  DEFAULT_EXPORT,
+  exportFileName,
+  exportSize,
+  parseExportSettings,
+  pickMime,
+  videoBitrate,
+  type ExportContainer,
+  type ExportSettings,
+} from './montage/exportOptions';
 
 type BgMode = 'checker' | 'dark' | 'white' | 'chroma';
 type StatusNotice = { kind: 'ok'; text: string; path?: string } | { kind: 'err'; text: string } | null;
@@ -149,6 +216,7 @@ type DragOp =
       scaleFactorY: number;
       moved: boolean;
     }
+  | { kind: 'moveGroup'; startX: number; origin: Map<SelKey, number>; moved: boolean }
   | { kind: 'scrub' };
 
 interface CanvasStageItemLayout {
@@ -176,7 +244,13 @@ function clampVal(v: number, lo: number, hi: number): number {
 type TimelineClipboard =
   | { kind: 'beat'; beat: ScenarioBeat; srcId: string }
   | { kind: 'stage'; stage: StageClip }
-  | { kind: 'fx'; fx: FxClip };
+  | { kind: 'fx'; fx: FxClip }
+  | { kind: 'group'; group: ClipGroup; count: number };
+
+/** A copy of the three clip lanes whose arrays can be replaced without touching the montage. */
+function laneCopy(tl: Pick<NormalizedTimeline, 'tracks' | 'fxClips' | 'stageClips'>): Pick<NormalizedTimeline, 'tracks' | 'fxClips' | 'stageClips'> {
+  return { tracks: tl.tracks.map((tr) => ({ ...tr })), fxClips: tl.fxClips, stageClips: tl.stageClips };
+}
 
 function isTextEditingTarget(target: EventTarget | null): boolean {
   const el = target instanceof HTMLElement ? target : null;
@@ -185,6 +259,31 @@ function isTextEditingTarget(target: EventTarget | null): boolean {
   const tag = el.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
+
+/** Inputs where Space types a character; on any other control (a slider, a box, a button) Space is play/pause. */
+const TYPING_INPUTS = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target instanceof HTMLElement ? target : null;
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+  return el instanceof HTMLInputElement && TYPING_INPUTS.has(el.type);
+}
+
+/** "Ctrl+X" with the platform's own modifier (⌘ on a Mac). */
+function kbd(combo: string): string {
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+  return mac ? combo.replace('Ctrl+', '⌘') : combo;
+}
+
+/** A button's tooltip with its key: "Delete (Del)". */
+function withKey(label: string, key: string): string {
+  return `${label} (${key})`;
+}
+
+/** Changes closer than this (typing, a slider being dragged) make one undo step. */
+const UNDO_GROUP_MS = 700;
+const UNDO_LIMIT = 100;
 
 function nextPasteStartTime(
   items: ReadonlyArray<{ start?: number; duration: number }>,
@@ -274,6 +373,61 @@ function applyClipSpeechToDraft(
   }
 }
 
+/** Whether a clip ends where it starts (the engine then never moves it). */
+function beatStaysPut(c: ScenarioBeat): boolean {
+  return Math.abs((c.toX ?? c.offsetX) - c.offsetX) < 0.01 && Math.abs((c.toY ?? c.offsetY) - c.offsetY) < 0.01;
+}
+
+/**
+ * A move style for a clip. The engine moves a character only along a path (toX/toY away from
+ * offsetX/offsetY), so a clip that stays put also gets one, toward the stage's middle.
+ */
+function travelPatch(c: ScenarioBeat, style: MoveStyleId): Partial<ScenarioBeat> {
+  if (!beatStaysPut(c)) return { moveStyle: style };
+  return {
+    moveStyle: style,
+    toX: c.offsetX >= 0 ? Math.max(-0.55, c.offsetX - 0.36) : Math.min(0.55, c.offsetX + 0.36),
+    toY: c.offsetY,
+  };
+}
+
+const PATH_TILES: Array<{ id: 'stay' | MoveStyleId; labelKey: Key }> = [
+  { id: 'stay', labelKey: 'tl.mvStay' },
+  { id: 'smooth', labelKey: 'tl.mvSmooth' },
+  { id: 'waddle', labelKey: 'tl.mvWaddle' },
+  { id: 'hop', labelKey: 'tl.mvHop' },
+  { id: 'dash', labelKey: 'tl.mvDash' },
+];
+const ENTRANCE_TILES: Array<{ id: string; labelKey: Key }> = [
+  { id: 'none', labelKey: 'tl.entStatic' },
+  { id: 'pop', labelKey: 'tl.entPop' },
+  { id: 'slideUp', labelKey: 'tl.entSlideUp' },
+  { id: 'slideLeft', labelKey: 'tl.entSlideLeft' },
+  { id: 'slideRight', labelKey: 'tl.entSlideRight' },
+  { id: 'drop', labelKey: 'tl.entDrop' },
+  { id: 'fromBack', labelKey: 'tl.entFromBack' },
+  { id: 'spinIn', labelKey: 'tl.entSpinIn' },
+];
+const EXIT_TILES: Array<{ id: string; labelKey: Key }> = [
+  { id: 'none', labelKey: 'tl.exNone' },
+  { id: 'pop', labelKey: 'tl.exPop' },
+  { id: 'slideDown', labelKey: 'tl.exSlideDown' },
+  { id: 'slideLeft', labelKey: 'tl.exSlideLeft' },
+  { id: 'slideRight', labelKey: 'tl.exSlideRight' },
+  { id: 'rise', labelKey: 'tl.exRise' },
+  { id: 'toBack', labelKey: 'tl.exToBack' },
+  { id: 'spinOut', labelKey: 'tl.exSpinOut' },
+];
+
+/** A stage object's name for people: a drawn object's label, or a sprite sheet's. */
+function stagePropLabel(prop: string): string {
+  if (isSheetProp(prop)) {
+    const meta = sheetMetaOfProp(prop);
+    return meta ? sheetLabel(meta) : prop;
+  }
+  return STAGE_PROPS.find((p) => p.id === prop)?.label ?? prop;
+}
+
 function computeStageLayout(
   norm: NormalizedTimeline,
   ev: TimelineEvaluation,
@@ -315,13 +469,12 @@ function computeStageLayout(
       const prog = sc.duration > 0 ? clampVal(localT / sc.duration, 0, 1) : 0;
       const curX = sc.x + ((sc.toX ?? sc.x) - sc.x) * prog;
       const curY = sc.y + ((sc.toY ?? sc.y) - sc.y) * prog;
-      const meta = STAGE_PROPS.find((p) => p.id === sc.prop);
       return {
         clip: sc,
         cx: width * 0.5 + curX * width,
         cy: height * 0.56 + curY * height,
         radius: Math.max(26, Math.min(width, height) * 0.14 * (sc.scale || 1)),
-        label: meta?.label.replace(/^[^\p{L}\p{N}]+/u, '').trim() ?? sc.prop,
+        label: stagePropLabel(sc.prop).replace(/^[^\p{L}\p{N}]+/u, '').trim(),
       };
     });
 
@@ -357,13 +510,8 @@ interface TimelineStudioProps {
   /** An imported video drawn in place of the designed backdrop (montage/backdropVideo.ts). */
   backdropVideo?: BackdropVideo | null;
   onBackdropVideo?: (file: File | null) => Promise<void>;
-  /** The person's montages (montage/montageLibrary.ts); without them the list is not shown. */
-  montages?: MontageSummary[];
-  currentMontageId?: string;
-  onSwitchMontage?: (id: string) => void;
-  onNewMontage?: () => void;
-  /** Deletes a montage and its voices; resolves with the count of voices deleted. */
-  onDeleteMontage?: (id: string) => Promise<number>;
+  /** Back to the montage dashboard (montage/MontageDashboard.tsx). */
+  onOpenDashboard?: () => void;
   t: (key: Key, vars?: Record<string, string | number>) => string;
 }
 
@@ -400,6 +548,114 @@ export function clonePresetTimeline(preset: ScenarioTimeline): ScenarioTimeline 
     music: { ...norm.music },
     beats: tracks[0]?.clips ?? [],
   };
+}
+
+/** The timeline's lowest height: its toolbar and ruler stay in sight. */
+const DOCK_MIN = 76;
+/** Fits the toolbar, the ruler and the lanes of a one-track montage. */
+const DOCK_DEFAULT = 340;
+/** The rails of palette icons (.ms-rail): their left/right inset plus their width. */
+const RAIL_ROOM = 52;
+/** A palette opens at the height of its icon on the rail. */
+const RAIL_TOP = 10;
+const RAIL_STEP = 36;
+
+/** The element palettes, on the left rail: what is put into the montage. */
+/** `sheets`: the animated visuals other cartridges saved, shown only when there is a source. */
+type ElementPanel = AssetPanel | 'sheets';
+const ELEMENT_PANELS: Array<{ id: ElementPanel; key: Key; icon: JSX.Element; width: number }> = [
+  { id: 'cast', key: 'tl.drawerPersos', icon: <IconUsers />, width: 300 },
+  { id: 'stage', key: 'tl.palette.stage', icon: <IconImage />, width: 300 },
+  { id: 'hand', key: 'tl.palette.hand', icon: <IconHand />, width: 360 },
+  { id: 'motion', key: 'tl.drawerMotions', icon: <IconMotion />, width: 380 },
+  { id: 'fx', key: 'tl.drawerFx', icon: <IconSparkle />, width: 280 },
+  { id: 'sheets', key: 'tl.palette.sheets', icon: <IconPixelSprite />, width: 300 },
+  { id: 'music', key: 'tl.drawerMusic', icon: <IconMusic />, width: 280 },
+];
+
+/** The property palettes, on the right rail: the selected clip. `beatOnly` ones need a character clip. */
+const PROPERTY_PANELS: Array<{ id: string; key: Key; icon: JSX.Element; width: number; beatOnly: boolean }> = [
+  { id: 'clip', key: 'tl.palette.clip', icon: <IconSliders />, width: 280, beatOnly: false },
+  { id: 'voice', key: 'tl.palette.voice', icon: <IconMic />, width: 280, beatOnly: true },
+  { id: 'position', key: 'tl.palette.position', icon: <IconPosition />, width: 280, beatOnly: true },
+  { id: 'look', key: 'tl.palette.look', icon: <IconLook />, width: 380, beatOnly: true },
+];
+/** The resize line's own height (.ms-nle-shell's third row). */
+const SPLIT_PX = 10;
+/** The stage keeps at least this much height above the timeline. */
+const WORK_MIN = 200;
+const DOCK_KEY = 'mascot-studio.dockHeight';
+
+function readDockHeight(): number {
+  try {
+    const v = Number(window.localStorage.getItem(DOCK_KEY));
+    return Number.isFinite(v) && v >= DOCK_MIN ? v : DOCK_DEFAULT;
+  } catch (err) {
+    console.warn('[mascot-studio] timeline height not read:', err);
+    return DOCK_DEFAULT;
+  }
+}
+
+function writeDockHeight(h: number): void {
+  try {
+    window.localStorage.setItem(DOCK_KEY, String(Math.round(h)));
+  } catch (err) {
+    // Only a comfort: the timeline opens at its default height next time
+    console.warn('[mascot-studio] timeline height not saved:', err);
+  }
+}
+
+const FUR_ECO_KEY = 'mascot-studio.furEco';
+
+/** The light mode of the fur creatures in the montage, as left last time (off by default). */
+function readFurEco(): boolean {
+  try {
+    return window.localStorage.getItem(FUR_ECO_KEY) === '1';
+  } catch (err) {
+    console.warn('[mascot-studio] light mode not read:', err);
+    return false;
+  }
+}
+
+function writeFurEco(on: boolean): void {
+  try {
+    window.localStorage.setItem(FUR_ECO_KEY, on ? '1' : '0');
+  } catch (err) {
+    console.warn('[mascot-studio] light mode not saved:', err);
+  }
+}
+
+const EXPORT_KEY = 'mascot-studio.export';
+
+/** The export settings chosen last time (a comfort: the default when none are stored). */
+function readExportSettings(): ExportSettings {
+  try {
+    const raw = window.localStorage.getItem(EXPORT_KEY);
+    return parseExportSettings(raw ? JSON.parse(raw) : null);
+  } catch (err) {
+    console.warn('[mascot-studio] export settings not read:', err);
+    return DEFAULT_EXPORT;
+  }
+}
+
+function writeExportSettings(s: ExportSettings): void {
+  try {
+    window.localStorage.setItem(EXPORT_KEY, JSON.stringify(s));
+  } catch (err) {
+    console.warn('[mascot-studio] export settings not saved:', err);
+  }
+}
+
+/** Which containers this window's recorder can make. */
+function recorderSupport(): Record<ExportContainer, boolean> {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return { mp4: false, webm: false };
+  const known = (m: string) => MediaRecorder.isTypeSupported(m);
+  return { mp4: pickMime('mp4', known) !== null, webm: pickMime('webm', known) !== null };
+}
+
+/** The labels of a floating palette named `name`. */
+function paletteLabelsOf(t: (key: Key, vars?: Record<string, string | number>) => string, name: string) {
+  return { close: t('tl.palette.collapse', { name }), move: t('tl.palette.move', { name }) };
 }
 
 function fmtTimecode(sec: number): string {
@@ -453,14 +709,22 @@ export default function TimelineStudio({
   onCastVoice,
   backdropVideo = null,
   onBackdropVideo,
-  montages,
-  currentMontageId,
-  onSwitchMontage,
-  onNewMontage,
-  onDeleteMontage,
+  onOpenDashboard,
   t,
 }: TimelineStudioProps) {
-  const [deleting, setDeleting] = useState<MontageSummary | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const jsonInputRef = useRef<HTMLInputElement>(null);
+  const shellRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLElement>(null);
+  const workRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const [fullView, setFullView] = useState(false);
+  const [dockH, setDockH] = useState(readDockHeight);
+  // The height the person chose: a smaller window lowers the timeline, a taller one gives it back
+  const dockWanted = useRef(dockH);
+  const dockUnfolded = useRef(DOCK_DEFAULT);
+  const splitDrag = useRef<{ y: number; h: number } | null>(null);
   // A cast character's clips speak with the character's own voice, and a voice chosen here goes
   // back to the character: one voice per character, wherever it is set
   const voiceProfiles = useMemo(() => {
@@ -492,6 +756,7 @@ export default function TimelineStudio({
   const rigRef = useRef<FurActorRig | null>(null);
   if (!rigRef.current) rigRef.current = new FurActorRig();
   const rig = rigRef.current;
+  const [furEco, setFurEco] = useState(() => readFurEco());
   // The element the backdrop is drawn from: the preview's video, or the export's own while it records
   const previewVideoRef = useRef<HTMLVideoElement>(null);
   const backdropRef = useRef<HTMLVideoElement | null>(null);
@@ -500,12 +765,44 @@ export default function TimelineStudio({
     const v = backdropRef.current;
     return v ? drawVideoCover(ctx, v, w, h) : false;
   }, []);
+  // Sprite sheets of other cartridges (Pixel FX): read once, drawn by the preview and the export
+  const [sheetVersion, setSheetVersion] = useState(0);
+  const sheetStore = useMemo(() => new SheetStore(hostInvoke, () => setSheetVersion((v) => v + 1)), []);
+  const drawStageSheet = useCallback(
+    (ctx: CanvasRenderingContext2D, clip: StageClip & { localT: number }, w: number, h: number) =>
+      drawSheetStageProp(ctx, clip, w, h, sheetStore),
+    [sheetStore]
+  );
+  const [sheetSources, setSheetSources] = useState<SheetSourcesState>({ kind: 'loading' });
+  const readSheetSources = useCallback(() => {
+    sheetStore.retryFailed();
+    if (!inHost()) {
+      setSheetSources({ kind: 'ready', listing: { root: '', sources: [] } });
+      return;
+    }
+    listSheetSources(hostInvoke)
+      .then((listing) => setSheetSources({ kind: 'ready', listing }))
+      .catch((err: unknown) => {
+        console.error('[mascot-studio] animated visuals not listed', err);
+        // A failed re-read keeps what was listed: the palette does not vanish on a hiccup
+        const code = err instanceof Error ? err.message : String(err);
+        setSheetSources((prev) => (prev.kind === 'ready' ? prev : { kind: 'error', code }));
+      });
+  }, [sheetStore]);
+  // Read at start and when the window comes back: a sheet exported from Pixel FX meanwhile shows up
+  useEffect(() => {
+    readSheetSources();
+    const onFocus = () => readSheetSources();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [readSheetSources]);
+  const hasSheetSources = sheetSources.kind === 'ready' && sheetSources.listing.sources.length > 0;
   const actorsAt = useCallback(
     (time: number) => {
       rig.time = time;
-      return { drawActor: rig.draw, drawBackdrop };
+      return { drawActor: rig.draw, drawBackdrop, drawStageProp: drawStageSheet };
     },
-    [rig, drawBackdrop]
+    [rig, drawBackdrop, drawStageSheet]
   );
   useEffect(() => {
     for (const c of furCast) rig.update(c);
@@ -519,10 +816,16 @@ export default function TimelineStudio({
   const [pxPerSec, setPxPerSec] = useState(95);
   const [selTrackIdx, setSelTrackIdx] = useState(0);
   const [selFxId, setSelFxId] = useState<string | null>(null);
-  const [newFxId, setNewFxId] = useState<string>(FX_EFFECTS[0]?.id ?? 'explosion');
+  // The toolbar's FX and object buttons add these; the inspector then changes them
   const [selStageId, setSelStageId] = useState<string | null>(null);
-  const [newStagePropId, setNewStagePropId] = useState<string>(STAGE_PROPS[0]?.id ?? 'mac');
+  const newStagePropId = STAGE_PROPS[0]?.id ?? 'mac';
   const [recording, setRecording] = useState(false);
+  // The preview may be light; a recording always gets the full fur
+  useEffect(() => {
+    rig.setEco(furEco && !recording);
+  }, [rig, furEco, recording]);
+  // The export dialog, open with this window's recorder support read when it opened
+  const [exportAsk, setExportAsk] = useState<{ supported: Record<ExportContainer, boolean>; hasAudio: boolean } | null>(null);
   const [recProgress, setRecProgress] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
   const [status, setStatus] = useState<StatusNotice>(null);
@@ -531,8 +834,19 @@ export default function TimelineStudio({
   const [voiceCount, setVoiceCount] = useState(0);
   const [fxMuted, setFxMuted] = useState(false);
   const [selMusic, setSelMusic] = useState(false);
+  // Clips chosen together with Ctrl+click (keys of montage/multiSelect). Empty = one clip chosen
+  // the usual way; otherwise the clicked clip is also the primary selection, so the inspector shows it.
+  const [multiSel, setMultiSel] = useState<ReadonlySet<SelKey>>(() => new Set());
+  const multiSelRef = useRef(multiSel);
+  multiSelRef.current = multiSel;
   const [musicPeaks, setMusicPeaks] = useState<number[]>([]);
   const [customMusicName, setCustomMusicName] = useState<string | null>(null);
+  const [loopsOpen, setLoopsOpen] = useState(false);
+  // The sound a palette is previewing (`music:<id>` / `fx:<id>`), cleared when its few seconds end
+  const [soundPreview, setSoundPreview] = useState<string | null>(null);
+  const soundPreviewRef = useRef(soundPreview);
+  soundPreviewRef.current = soundPreview;
+  const previewTimerRef = useRef(0);
   const [showForge, setShowForge] = useState(false);
   const [forgeArchId, setForgeArchId] = useState<string>(VOICE_PROMPT_ARCHETYPES[0]!.id);
   const [forgePrompt, setForgePrompt] = useState<string>(VOICE_PROMPT_ARCHETYPES[0]!.defaultFree);
@@ -566,6 +880,8 @@ export default function TimelineStudio({
   const fxMutedRef = useRef(fxMuted);
   fxMutedRef.current = fxMuted;
   const fxPlayerRef = useRef<ReturnType<typeof createFxAudioPlayer> | null>(null);
+  // The voices' level bus and limiter, one per audio context (the context is recreated when closed)
+  const voiceGuardRef = useRef<{ ctx: BaseAudioContext; guard: ReturnType<typeof createSpeakerGuard> } | null>(null);
   const musicPlayerRef = useRef<ReturnType<typeof createMusicPlayer> | null>(null);
 
   const ensureFxPlayer = useCallback(() => {
@@ -595,8 +911,28 @@ export default function TimelineStudio({
   const activeTrack = norm.tracks[safeTrackIdx]!;
   const safeClipIdx = Math.max(0, Math.min(activeTrack.clips.length - 1, selectedIdx));
   const selectedBeat = activeTrack.clips[safeClipIdx]!;
+  /** The fur character the selected clip plays, if any: its clip can have its own lights. */
+  const selectedFurCast = useMemo(() => {
+    const id = castIdOf(selectedBeat.mascot);
+    return id ? furCast.find((c) => c.id === id) ?? null : null;
+  }, [furCast, selectedBeat.mascot]);
+  // Only a fur creature plays a gesture (its stage turns the body): the Gesture row is for it alone
+  const selectedIsFur = castChoices.some((c) => c.id === selectedBeat.mascot);
+  // A later clip goes on with its gesture (a cut): the gesture may run past this clip's end
+  const selectedGoesOn = gestureGoesOn(selectedBeat, activeTrack.clips);
+  // Part of its gesture shows twice, on it and on the clip that goes on with it (a cut half moved)
+  const selectedPlaysTwice = gesturePlaysTwice(selectedBeat, activeTrack.clips);
   const selectedFx = selFxId ? norm.fxClips.find((f) => f.id === selFxId) ?? null : null;
   const selectedStage = selStageId ? norm.stageClips.find((s) => s.id === selStageId) ?? null : null;
+  const primaryKey: SelKey | null = selMusic
+    ? null
+    : selectedFx
+      ? selKey('fx', selectedFx.id)
+      : selectedStage
+        ? selKey('obj', selectedStage.id)
+        : selKey('v', selectedBeat.id);
+  const primaryKeyRef = useRef(primaryKey);
+  primaryKeyRef.current = primaryKey;
 
   const currentEval = useMemo(() => evaluateScene(norm, time), [norm, time]);
   const snippet = useMemo(() => serializeScenarioSnippet(norm), [norm]);
@@ -619,6 +955,14 @@ export default function TimelineStudio({
     }
     activeSourcesRef.current.clear();
     triggeredIdsRef.current.clear();
+  }, []);
+
+  /** Where a voice connects: the voices' level bus, then a limiter, then the speakers. */
+  const voiceOut = useCallback((actx: AudioContext): AudioNode => {
+    if (voiceGuardRef.current?.ctx !== actx) voiceGuardRef.current = { ctx: actx, guard: createSpeakerGuard(actx) };
+    const guard = voiceGuardRef.current.guard;
+    guard?.setLevel(normRef.current.mix.voice);
+    return guard?.input ?? actx.destination;
   }, []);
 
   const ensureTtsAudioCtx = useCallback((): AudioContext | null => {
@@ -650,12 +994,12 @@ export default function TimelineStudio({
       stopVoiceSources();
       const src = actx.createBufferSource();
       src.buffer = buf;
-      src.connect(actx.destination);
+      src.connect(voiceOut(actx));
       src.onended = () => activeSourcesRef.current.delete(src);
       activeSourcesRef.current.add(src);
       src.start(0);
     },
-    [ensureTtsAudioCtx, stopVoiceSources]
+    [ensureTtsAudioCtx, stopVoiceSources, voiceOut]
   );
 
   // Load host TTS voices when running inside Mnemosyne OS
@@ -797,7 +1141,7 @@ export default function TimelineStudio({
               try {
                 const src = actx.createBufferSource();
                 src.buffer = buf;
-                src.connect(actx.destination);
+                src.connect(voiceOut(actx));
                 src.onended = () => {
                   activeSourcesRef.current.delete(src);
                 };
@@ -812,6 +1156,8 @@ export default function TimelineStudio({
         }
       }
 
+      voiceGuardRef.current?.guard?.setLevel(cur.mix.voice);
+      fxPlayerRef.current?.setLevel(cur.mix.fx);
       fxPlayerRef.current?.sync(ev.activeFx, playing && !dragOpRef.current, ev.time, fxMutedRef.current);
       const isSpeakingNow = ev.activeActors.some(
         (a) => Boolean(a.clip.caption.trim()) && (clipAudioRef.current.has(a.clip.id) || (playing && !dragOpRef.current))
@@ -823,15 +1169,12 @@ export default function TimelineStudio({
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [ensureTtsAudioCtx, playing, measureAudioRms, setTime, stopVoiceSources]);
+  }, [ensureTtsAudioCtx, playing, measureAudioRms, setTime, stopVoiceSources, voiceOut]);
 
-  const scrubAtClientX = useCallback(
-    (clientX: number) => {
-      const grid = gridRef.current;
-      if (!grid) return;
-      const rect = grid.getBoundingClientRect();
-      const x = Math.max(0, clientX - rect.left);
-      const nextT = Math.min(normRef.current.totalDuration, x / pxRef.current);
+  /** Moves the playhead to `at` seconds (the ruler, the scrub bar under the stage). */
+  const seekTime = useCallback(
+    (at: number) => {
+      const nextT = Math.max(0, Math.min(normRef.current.totalDuration, at));
       stopVoiceSources();
       timeRef.current = nextT;
       prevPlayTimeRef.current = nextT;
@@ -841,6 +1184,16 @@ export default function TimelineStudio({
       if (active) setSelectedIdx(active.clipIndex);
     },
     [safeTrackIdx, setSelectedIdx, setTime, stopVoiceSources]
+  );
+
+  const scrubAtClientX = useCallback(
+    (clientX: number) => {
+      const grid = gridRef.current;
+      if (!grid) return;
+      const rect = grid.getBoundingClientRect();
+      seekTime(Math.max(0, clientX - rect.left) / pxRef.current);
+    },
+    [seekTime]
   );
 
   // Helper to commit normalized multi-track mutations cleanly
@@ -860,6 +1213,7 @@ export default function TimelineStudio({
           fxClips: rebuilt.fxClips,
           stageClips: rebuilt.stageClips,
           music: rebuilt.music,
+          mix: rebuilt.mix,
           beats: rebuilt.tracks[0]?.clips ?? [],
         };
       });
@@ -944,9 +1298,13 @@ export default function TimelineStudio({
         updateTimeline((draft) => {
           const tr = draft.tracks[op.ti];
           if (!tr) return;
-          tr.clips = tr.clips.map((c, idx) =>
-            c.id === op.clipId ? normalizeBeat({ ...c, duration: nextDur }, idx, c.start) : c
-          );
+          // A shorter clip brings its gesture's start back before the exit, unless a later clip
+          // goes on with the gesture (a cut): moved, it would play twice
+          tr.clips = tr.clips.map((c, idx) => {
+            if (c.id !== op.clipId) return c;
+            const next = { ...c, duration: nextDur };
+            return normalizeBeat(withGestureFitted(next, gestureGoesOn(next, tr.clips)), idx, c.start);
+          });
         });
       } else if (op.kind === 'moveClip') {
         if (playingRef.current) stopVoiceSources();
@@ -1049,6 +1407,11 @@ export default function TimelineStudio({
               : s
           );
         });
+      } else if (op.kind === 'moveGroup') {
+        if (playingRef.current) stopVoiceSources();
+        const dx = e.clientX - op.startX;
+        if (Math.abs(dx) > 3) op.moved = true;
+        updateTimeline((draft) => moveClipGroup(draft, op.origin, dx / pxRef.current));
       } else if (op.kind === 'scrub') {
         scrubAtClientX(e.clientX);
       }
@@ -1094,12 +1457,17 @@ export default function TimelineStudio({
       if (patch.caption !== undefined && patch.caption !== selectedBeat.caption) {
         clipAudioRef.current.delete(targetId);
       }
+      // A new length, entrance or exit moves the gesture's start back inside the clip's room;
+      // any other change leaves it where the person put it
+      const retimes = 'duration' in patch || 'entrance' in patch || 'exit' in patch;
       updateTimeline((draft) => {
         const tr = draft.tracks[safeTrackIdx];
         if (!tr) return;
-        tr.clips = tr.clips.map((c, idx) =>
-          c.id === targetId ? normalizeBeat({ ...c, ...patch }, idx, patch.start ?? c.start) : c
-        );
+        tr.clips = tr.clips.map((c, idx) => {
+          if (c.id !== targetId) return c;
+          const next = { ...c, ...patch };
+          return normalizeBeat(retimes ? withGestureFitted(next, gestureGoesOn(next, tr.clips)) : next, idx, patch.start ?? c.start);
+        });
       });
     },
     [clipAudioRef, safeTrackIdx, selectedBeat.caption, selectedBeat.id, updateTimeline]
@@ -1140,22 +1508,75 @@ export default function TimelineStudio({
     [updateTimeline]
   );
 
+  /** Plays a few seconds of a palette's sound, or stops it when it is the one playing. */
+  const togglePreviewSound = useCallback(
+    (kind: 'music' | 'fx', id: string) => {
+      const key = `${kind}:${id}`;
+      window.clearTimeout(previewTimerRef.current);
+      musicPlayerRef.current?.stop();
+      fxPlayerRef.current?.stopAll();
+      if (soundPreviewRef.current === key) {
+        setSoundPreview(null);
+        return;
+      }
+      const start = () => {
+        if (kind === 'music') {
+          void ensureMusicPlayer().preview(id, normRef.current.music.volume);
+        } else {
+          const meta = FX_EFFECTS.find((f) => f.id === id);
+          ensureFxPlayer().preview(id, meta?.defaultDuration ?? 2, 0.85);
+        }
+      };
+      // Playback stops every sound once paused: the preview starts after that pause has run
+      if (playingRef.current) {
+        setPlaying(false);
+        window.setTimeout(start, 60);
+      } else {
+        start();
+      }
+      setSoundPreview(key);
+      previewTimerRef.current = window.setTimeout(() => setSoundPreview(null), kind === 'music' ? 4500 : 3700);
+    },
+    [ensureFxPlayer, ensureMusicPlayer]
+  );
+  useEffect(() => () => window.clearTimeout(previewTimerRef.current), []);
+
+  /** Sets one fader of the mixer: a track level, or the music's own volume. */
+  const setMixLevel = useCallback(
+    (id: 'voice' | 'fx' | 'music', value: number) => {
+      if (id === 'voice') voiceGuardRef.current?.guard?.setLevel(value);
+      if (id === 'fx') fxPlayerRef.current?.setLevel(value);
+      updateTimeline((draft) => {
+        if (id === 'music') draft.music = normalizeMusicTrack({ ...draft.music, volume: value });
+        else draft.mix = normalizeMix({ ...draft.mix, [id]: value });
+      });
+    },
+    [updateTimeline]
+  );
+
+  /** Decodes a sound and makes it the montage's music, without playing it. Throws when it does not decode. */
+  const applyMusicBytes = useCallback(
+    async (name: string, arr: ArrayBuffer) => {
+      const actx = ensureTtsAudioCtx() ?? ensureMusicPlayer().unlock();
+      if (!actx) throw new Error('AUDIO_CONTEXT_UNAVAILABLE');
+      const decoded = await actx.decodeAudioData(arr);
+      const player = ensureMusicPlayer();
+      player.setCustomBuffer(decoded);
+      setCustomMusicName(name);
+      setMusicPeaks(extractAudioPeaks(decoded, 96));
+      setSelFxId(null);
+      setSelMusic(true);
+      updateTimeline((draft) => {
+        draft.music = normalizeMusicTrack({ ...draft.music, trackId: '__custom__', muted: false });
+      });
+    },
+    [ensureMusicPlayer, ensureTtsAudioCtx, updateTimeline]
+  );
+
   const loadCustomMusicFile = useCallback(
     async (file: File) => {
       try {
-        const actx = ensureTtsAudioCtx() ?? ensureMusicPlayer().unlock();
-        if (!actx) throw new Error('AUDIO_CONTEXT_UNAVAILABLE');
-        const arr = await file.arrayBuffer();
-        const decoded = await actx.decodeAudioData(arr);
-        const player = ensureMusicPlayer();
-        player.setCustomBuffer(decoded);
-        setCustomMusicName(file.name);
-        setMusicPeaks(extractAudioPeaks(decoded, 96));
-        setSelFxId(null);
-        setSelMusic(true);
-        updateTimeline((draft) => {
-          draft.music = normalizeMusicTrack({ ...draft.music, trackId: '__custom__', muted: false });
-        });
+        await applyMusicBytes(file.name, await file.arrayBuffer());
       } catch (err) {
         setStatus({
           kind: 'err',
@@ -1163,7 +1584,7 @@ export default function TimelineStudio({
         });
       }
     },
-    [ensureMusicPlayer, ensureTtsAudioCtx, t, updateTimeline]
+    [t, applyMusicBytes]
   );
 
   const pickBeatMascot = useCallback(
@@ -1297,23 +1718,17 @@ export default function TimelineStudio({
     [ensureFxPlayer, norm.fxClips.length, setTime, updateTimeline]
   );
 
-  const addFxAtPlayhead = useCallback(() => {
-    createFxClip(newFxId, timeRef.current);
-  }, [createFxClip, newFxId]);
-
   const createStagePropClip = useCallback(
     (propId: string, startSec: number) => {
-      const meta = STAGE_PROPS.find((p) => p.id === propId) ?? STAGE_PROPS[0]!;
       const start = Math.max(0, Math.round(startSec * 10) / 10);
+      const id = `stage-${Date.now().toString(36)}`;
+      const sheet = isSheetProp(propId) ? sheetMetaOfProp(propId) : null;
+      const meta = STAGE_PROPS.find((p) => p.id === propId) ?? STAGE_PROPS[0]!;
+      // A sprite sheet plays its own entrance: it appears as it is, without a shadow, for one play
       const created = normalizeStageClip(
-        {
-          id: `stage-${Date.now().toString(36)}`,
-          prop: meta.id,
-          start,
-          duration: meta.defaultDuration,
-          x: meta.defaultX,
-          y: meta.defaultY,
-        },
+        sheet
+          ? { id, prop: propId, start, duration: sheetClipSeconds(sheet), x: 0, y: 0, entrance: 'none', shadow: false }
+          : { id, prop: meta.id, start, duration: meta.defaultDuration, x: meta.defaultX, y: meta.defaultY },
         norm.stageClips.length
       );
       updateTimeline((draft) => {
@@ -1342,21 +1757,16 @@ export default function TimelineStudio({
         if (!tr) return;
         tr.clips = tr.clips.map((c, idx) => {
           if (c.id !== clipId) return c;
-          const patch: Partial<ScenarioBeat> = {};
-          if (preset.moveStyle) {
-            patch.moveStyle = preset.moveStyle;
-            const noPath =
-              Math.abs((c.toX ?? c.offsetX) - c.offsetX) < 0.01 &&
-              Math.abs((c.toY ?? c.offsetY) - c.offsetY) < 0.01;
-            if (noPath && preset.moveStyle !== 'smooth') {
-              // Seed a visible travel path when applying animated locomotion to a stationary clip
-              patch.toX = c.offsetX >= 0 ? Math.max(-0.55, c.offsetX - 0.36) : Math.min(0.55, c.offsetX + 0.36);
-            }
-          }
+          const patch: Partial<ScenarioBeat> = preset.moveStyle ? travelPatch(c, preset.moveStyle) : {};
           if (preset.entrance) {
             patch.entrance = preset.entrance;
           }
-          return normalizeBeat({ ...c, ...patch }, idx, c.start);
+          if (preset.exit) {
+            patch.exit = preset.exit;
+          }
+          // A longer entrance or exit moves the gesture's start out of its way
+          const next = { ...c, ...patch };
+          return normalizeBeat(withGestureFitted(next, gestureGoesOn(next, tr.clips)), idx, c.start);
         });
       });
       const tr = norm.tracks[trackIdx];
@@ -1440,8 +1850,28 @@ export default function TimelineStudio({
       setStatus({ kind: 'err', text: t('tl.splitHint') });
       return;
     }
-    setScenario(res.timeline);
-    setSelectedIdx(res.splitBeatIndex);
+    // The second half is the clip its track did not hold before (the track is sorted by start
+    // again). A one-shot over before the cut plays nothing in it: the cut leaves it off that half.
+    // It is the clip selected after the cut, found by its id: a clip that starts under the first
+    // half comes before it by start, so it does not always follow the first half
+    const held = new Set(norm.tracks[safeTrackIdx]?.clips.map((c) => c.id));
+    const secondIdx = res.timeline.tracks[safeTrackIdx]?.clips.findIndex((c) => !held.has(c.id)) ?? -1;
+    setScenario({
+      ...res.timeline,
+      tracks: res.timeline.tracks.map((tr, ti) =>
+        ti !== safeTrackIdx
+          ? tr
+          : {
+              ...tr,
+              clips: tr.clips.map((c) => {
+                if (held.has(c.id) || !gestureOverBeforeClip(c)) return c;
+                const { gesture: _g, gestureAt: _a, ...rest } = c;
+                return rest;
+              }),
+            }
+      ),
+    });
+    setSelectedIdx(secondIdx >= 0 ? secondIdx : res.splitBeatIndex);
     setSelFxId(null);
     setSelMusic(false);
     setStatus({ kind: 'ok', text: t('tl.splitDone') });
@@ -1488,7 +1918,135 @@ export default function TimelineStudio({
     setSelMusic(false);
   }, [safeClipIdx, safeTrackIdx, selectedBeat, setSelectedIdx, updateTimeline]);
 
+  /** Makes the clip of a key the primary selection (the one the inspector shows). */
+  const selectByKey = useCallback(
+    (key: SelKey, tl: Pick<NormalizedTimeline, 'tracks'> = normRef.current) => {
+      const i = key.indexOf(':');
+      const lane = key.slice(0, i) as SelLane;
+      const id = key.slice(i + 1);
+      setSelMusic(false);
+      if (lane === 'fx' || lane === 'obj') {
+        setSelFxId(lane === 'fx' ? id : null);
+        setSelStageId(lane === 'obj' ? id : null);
+        return;
+      }
+      const tracks = tl.tracks;
+      for (let ti = 0; ti < tracks.length; ti++) {
+        const ci = tracks[ti]!.clips.findIndex((c) => c.id === id);
+        if (ci < 0) continue;
+        setSelTrackIdx(ti);
+        setSelectedIdx(ci);
+        setSelFxId(null);
+        setSelStageId(null);
+        return;
+      }
+    },
+    [setSelectedIdx]
+  );
+
+  /**
+   * A press on a timeline clip. Ctrl+click (⌘ on a Mac) adds the clip to the clips chosen together,
+   * or takes it out; a plain press on one of them drags them all; any other press leaves the group.
+   * Returns true when the press was handled here, so the lane starts no single-clip drag.
+   */
+  const pickClip = useCallback(
+    (e: ReactPointerEvent, key: SelKey): boolean => {
+      const cur = multiSelRef.current;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const next = new Set(cur);
+        const pk = primaryKeyRef.current;
+        if (next.size === 0 && pk) next.add(pk);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        if (next.size <= 1) {
+          setMultiSel(new Set());
+          selectByKey([...next][0] ?? key);
+          return true;
+        }
+        setMultiSel(next);
+        // The primary clip always belongs to the group, so Delete or the inspector never act on a clip taken out of it
+        selectByKey(next.has(key) ? key : [...next].at(-1)!);
+        setStatus({ kind: 'ok', text: t('tl.multiSelected', { n: next.size }) });
+        return true;
+      }
+      if (cur.size > 1 && cur.has(key)) {
+        selectByKey(key);
+        dragOpRef.current = { kind: 'moveGroup', startX: e.clientX, origin: groupStarts(normRef.current, cur), moved: false };
+        return true;
+      }
+      if (cur.size > 0) setMultiSel(new Set());
+      return false;
+    },
+    [selectByKey, t]
+  );
+
+  // Choosing a clip any other way (the stage, the music lane, the inspector) leaves the group.
+  // Not during a group drag: the lanes re-sort by start and the primary index may point elsewhere for a moment.
+  useEffect(() => {
+    if (multiSelRef.current.size === 0 || dragOpRef.current?.kind === 'moveGroup') return;
+    if (!primaryKey || !multiSelRef.current.has(primaryKey)) setMultiSel(new Set());
+  }, [primaryKey]);
+
+  /** True while a click lands on a clip of the group (the click then neither seeks nor previews a sound). */
+  const inGroup = (key: SelKey) => multiSelRef.current.size > 1 && multiSelRef.current.has(key);
+
+  const deleteGroupSel = useCallback(() => {
+    const keys = multiSelRef.current;
+    // React may run the updater later: the count comes from a throwaway copy of the montage
+    const kept = deleteGroup(laneCopy(normRef.current), keys);
+    updateTimeline((draft) => {
+      deleteGroup(draft, keys);
+    });
+    setMultiSel(new Set());
+    setSelFxId(null);
+    setSelStageId(null);
+    setSelectedIdx(0);
+    const n = keys.size - kept;
+    setStatus({ kind: 'ok', text: t(kept > 0 ? 'tl.deletedClipsKept' : 'tl.deletedClips', { n }) });
+  }, [setSelectedIdx, t, updateTimeline]);
+
+  const copyGroupSel = useCallback(() => {
+    const group = copyGroup(normRef.current, multiSelRef.current);
+    if (!group) return;
+    const count = group.beats.length + group.fx.length + group.stage.length;
+    clipboardRef.current = { kind: 'group', group, count };
+    setStatus({ kind: 'ok', text: t('tl.copiedClips', { n: count }) });
+  }, [t]);
+
+  /** Pastes a copied group at the playhead; the pasted clips become the new group. */
+  const pasteGroupAt = useCallback(
+    (group: ClipGroup, at: number) => {
+      const suffix = `${Date.now().toString(36)}-${++clipSeqRef.current}`;
+      // The id counter restarts on each run: the throwaway run below and the updater (which React
+      // may call later, or twice) make the same ids
+      const idMaker = () => {
+        let n = 0;
+        return (lane: SelLane) => `${lane === 'v' ? 'beat' : lane === 'fx' ? 'fx' : 'stage'}-${suffix}-${++n}`;
+      };
+      const scratch = laneCopy(normRef.current);
+      const result = pasteGroup(scratch, group, at, idMaker());
+      updateTimeline((draft) => {
+        pasteGroup(draft, group, at, idMaker());
+      });
+      for (const { from, to } of result.beatCopies) {
+        const buf = clipAudioRef.current.get(from);
+        if (buf) clipAudioRef.current.set(to, buf);
+      }
+      const keys = new Set(result.keys);
+      setMultiSel(keys.size > 1 ? keys : new Set());
+      // The pasted clips are not in the montage yet: their place is read in the throwaway copy
+      if (result.keys[0]) selectByKey(result.keys[0], scratch);
+      setStatus({ kind: 'ok', text: t('tl.pastedClips', { n: result.keys.length }) });
+    },
+    [clipAudioRef, selectByKey, t, updateTimeline]
+  );
+
   const deleteSelection = useCallback(() => {
+    if (multiSelRef.current.size > 1) {
+      deleteGroupSel();
+      return;
+    }
     if (selectedFx) {
       updateTimeline((draft) => {
         draft.fxClips = draft.fxClips.filter((f) => f.id !== selectedFx.id);
@@ -1511,7 +2069,7 @@ export default function TimelineStudio({
       if (tr) tr.clips = tr.clips.filter((c) => c.id !== targetId);
     });
     setSelectedIdx(nextIdx);
-  }, [activeTrack.clips.length, safeClipIdx, safeTrackIdx, selectedBeat.id, selectedFx, selectedStage, setSelectedIdx, updateTimeline]);
+  }, [activeTrack.clips.length, deleteGroupSel, safeClipIdx, safeTrackIdx, selectedBeat.id, selectedFx, selectedStage, setSelectedIdx, updateTimeline]);
 
   const togglePlayback = useCallback(() => {
     ensureTtsAudioCtx();
@@ -1538,6 +2096,10 @@ export default function TimelineStudio({
   }, [clipAudioRef, ensureFxPlayer, ensureMusicPlayer, ensureTtsAudioCtx, setTime, stopVoiceSources, t]);
 
   const copySelection = useCallback((): boolean => {
+    if (multiSelRef.current.size > 1) {
+      copyGroupSel();
+      return true;
+    }
     if (selectedFx) {
       clipboardRef.current = { kind: 'fx', fx: { ...selectedFx } };
       setStatus({ kind: 'ok', text: t('tl.copiedClip') });
@@ -1554,9 +2116,16 @@ export default function TimelineStudio({
       return true;
     }
     return false;
-  }, [selMusic, selectedBeat, selectedFx, selectedStage, t]);
+  }, [copyGroupSel, selMusic, selectedBeat, selectedFx, selectedStage, t]);
 
   const cutSelection = useCallback(() => {
+    if (multiSelRef.current.size > 1) {
+      const n = multiSelRef.current.size;
+      copyGroupSel();
+      deleteGroupSel();
+      setStatus({ kind: 'ok', text: t('tl.cutClips', { n }) });
+      return;
+    }
     if (!copySelection()) return;
     if (!selectedFx && !selectedStage && activeTrack.clips.length <= 1) {
       setStatus({ kind: 'err', text: t('tl.cutLastBlocked') });
@@ -1564,11 +2133,15 @@ export default function TimelineStudio({
     }
     deleteSelection();
     setStatus({ kind: 'ok', text: t('tl.cutClip') });
-  }, [activeTrack.clips.length, copySelection, deleteSelection, selectedFx, selectedStage, t]);
+  }, [activeTrack.clips.length, copyGroupSel, copySelection, deleteGroupSel, deleteSelection, selectedFx, selectedStage, t]);
 
   const pasteSelection = useCallback(() => {
     const clip = clipboardRef.current;
     if (!clip) return;
+    if (clip.kind === 'group') {
+      pasteGroupAt(clip.group, Math.max(0, Math.round(timeRef.current * 10) / 10));
+      return;
+    }
     const seq = ++clipSeqRef.current;
     const suffix = `${Date.now().toString(36)}-${seq}`;
     const preferredStart = Math.max(0, Math.round(timeRef.current * 10) / 10);
@@ -1644,21 +2217,166 @@ export default function TimelineStudio({
       setTime(focusT);
       setStatus({ kind: 'ok', text: t('tl.pastedClip') });
     }
-  }, [clipAudioRef, norm.fxClips, norm.stageClips, norm.tracks, safeTrackIdx, selectedBeat, selectedFx, selectedStage, setSelectedIdx, setTime, t, updateTimeline]);
+  }, [clipAudioRef, norm.fxClips, norm.stageClips, norm.tracks, pasteGroupAt, safeTrackIdx, selectedBeat, selectedFx, selectedStage, setSelectedIdx, setTime, t, updateTimeline]);
 
-  // Keyboard shortcuts: Space to Play/Pause, Ctrl/Cmd + C / X / V for clip copy/cut/paste
+  // Undo history of the montage. Every change is recorded; changes that follow each other within
+  // UNDO_GROUP_MS (a caption being typed, a slider being dragged) make one step, and a new click
+  // or shortcut always starts a new one (markUndoStep). The editor is mounted per montage, so the
+  // history never crosses from one montage to another.
+  const undoRef = useRef<{ past: ScenarioTimeline[]; future: ScenarioTimeline[]; last: ScenarioTimeline; at: number; applying: boolean }>({
+    past: [],
+    future: [],
+    last: scenario,
+    at: 0,
+    applying: false,
+  });
+  useEffect(() => {
+    const h = undoRef.current;
+    if (scenario === h.last) return;
+    if (h.applying) {
+      h.applying = false;
+      h.last = scenario;
+      return;
+    }
+    const now = Date.now();
+    if (now - h.at > UNDO_GROUP_MS) {
+      h.past.push(h.last);
+      if (h.past.length > UNDO_LIMIT) h.past.shift();
+    }
+    h.at = now;
+    h.last = scenario;
+    h.future = [];
+  }, [scenario]);
+  const markUndoStep = useCallback(() => {
+    undoRef.current.at = 0;
+  }, []);
+  const [undoCounts, setUndoCounts] = useState({ past: 0, future: 0 });
+  useEffect(() => {
+    const h = undoRef.current;
+    setUndoCounts((c) => (c.past === h.past.length && c.future === h.future.length ? c : { past: h.past.length, future: h.future.length }));
+  });
+  const undo = useCallback(() => {
+    const h = undoRef.current;
+    const prev = h.past.pop();
+    if (!prev) {
+      setStatus({ kind: 'ok', text: t('tl.nothingToUndo') });
+      return;
+    }
+    h.future.push(h.last);
+    h.applying = true;
+    h.at = 0;
+    setScenario(prev);
+    setStatus({ kind: 'ok', text: t('tl.undone') });
+  }, [setScenario, t]);
+  const redo = useCallback(() => {
+    const h = undoRef.current;
+    const next = h.future.pop();
+    if (!next) {
+      setStatus({ kind: 'ok', text: t('tl.nothingToRedo') });
+      return;
+    }
+    h.past.push(h.last);
+    h.applying = true;
+    h.at = 0;
+    setScenario(next);
+    setStatus({ kind: 'ok', text: t('tl.redone') });
+  }, [setScenario, t]);
+
+  /** Ctrl+D: a copy of the selected clip right after it, on the same lane. */
+  const duplicateSelection = useCallback(() => {
+    if (multiSelRef.current.size > 1) {
+      // The copy of the group goes right after the group's last clip ends
+      const group = copyGroup(normRef.current, multiSelRef.current);
+      if (group) {
+        const first = Math.min(...groupStarts(normRef.current, multiSelRef.current).values());
+        pasteGroupAt(group, first + group.span);
+      }
+      return;
+    }
+    if (selMusic) return;
+    if (!selectedFx && !selectedStage) {
+      duplicateBeat();
+      return;
+    }
+    const newId = `${selectedFx ? 'fx' : 'stage'}-${Date.now().toString(36)}-${++clipSeqRef.current}`;
+    if (selectedFx) {
+      const start = selectedFx.start + selectedFx.duration;
+      const copy = normalizeFxClip({ ...selectedFx, id: newId, start }, norm.fxClips.length);
+      updateTimeline((draft) => {
+        draft.fxClips = [...draft.fxClips, copy];
+      });
+      setSelFxId(newId);
+    } else if (selectedStage) {
+      const start = selectedStage.start + selectedStage.duration;
+      const copy = normalizeStageClip({ ...selectedStage, id: newId, start }, norm.stageClips.length);
+      updateTimeline((draft) => {
+        draft.stageClips = [...draft.stageClips, copy];
+      });
+      setSelStageId(newId);
+    }
+  }, [duplicateBeat, norm.fxClips.length, norm.stageClips.length, pasteGroupAt, selMusic, selectedFx, selectedStage, updateTimeline]);
+
+  /** The Delete key: the clip goes, or the status says why it stays (the last one of a lane). */
+  const deleteByKey = useCallback(() => {
+    if (multiSelRef.current.size > 1) {
+      deleteGroupSel();
+      return;
+    }
+    if (selMusic) return;
+    if (!selectedFx && !selectedStage && activeTrack.clips.length <= 1) {
+      setStatus({ kind: 'err', text: t('tl.cutLastBlocked') });
+      return;
+    }
+    deleteSelection();
+  }, [activeTrack.clips.length, deleteGroupSel, deleteSelection, selMusic, selectedFx, selectedStage, t]);
+
+  // Keyboard shortcuts of the montage (none while a text field, a list or a slider has the keys):
+  // Space play/pause · Del/Backspace delete · Ctrl+C/X/V copy, cut, paste · Ctrl+D duplicate ·
+  // Ctrl+A every clip · Esc leaves the clips chosen together ·
+  // Ctrl+Z undo · Ctrl+Shift+Z or Ctrl+Y redo · S split at the playhead ·
+  // ←/→ playhead by 0.1 s (Shift: 1 s) · Home/End start and end
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTextEditingTarget(e.target)) return;
+      // A dialog over the montage keeps its keys
+      if (e.target instanceof HTMLElement && e.target.closest('[role="alertdialog"], [role="dialog"], [role="separator"]')) return;
+      const mod = e.ctrlKey || e.metaKey;
 
-      if (e.code === 'Space' || e.key === ' ') {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Space plays and pauses unless a text is being typed: a slider, a box or a button just
+      // clicked keeps it working (it used to stop after a click on the position or the volume)
+      if ((e.code === 'Space' || e.key === ' ') && !isTypingTarget(e.target)) {
+        if (mod || e.altKey) return;
         e.preventDefault();
         if (!e.repeat) togglePlayback();
         return;
       }
+      if (isTextEditingTarget(e.target)) return;
 
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (!mod && !e.altKey) {
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          markUndoStep();
+          deleteByKey();
+        } else if (e.key.toLowerCase() === 's' && !e.shiftKey) {
+          e.preventDefault();
+          markUndoStep();
+          splitAtPlayhead();
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          const step = (e.shiftKey ? 1 : 0.1) * (e.key === 'ArrowLeft' ? -1 : 1);
+          seekTime(Math.round((timeRef.current + step) * 10) / 10);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          seekTime(0);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          seekTime(normRef.current.totalDuration);
+        } else if (e.key === 'Escape' && multiSelRef.current.size > 0) {
+          setMultiSel(new Set());
+        }
+        return;
+      }
+
+      if (!mod || e.altKey) return;
       const k = e.key.toLowerCase();
       const selectedText = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
       if ((k === 'c' || k === 'x') && selectedText) return;
@@ -1667,16 +2385,36 @@ export default function TimelineStudio({
         if (copySelection()) e.preventDefault();
       } else if (k === 'x') {
         e.preventDefault();
+        markUndoStep();
         cutSelection();
       } else if (k === 'v' && clipboardRef.current) {
         e.preventDefault();
+        markUndoStep();
         pasteSelection();
+      } else if (k === 'd') {
+        e.preventDefault();
+        markUndoStep();
+        duplicateSelection();
+      } else if ((k === 'z' && e.shiftKey) || k === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (k === 'z') {
+        e.preventDefault();
+        undo();
+      } else if (k === 'a') {
+        e.preventDefault();
+        const keys = allKeys(normRef.current);
+        if (keys.length > 1) {
+          setMultiSel(new Set(keys));
+          if (!keys.includes(primaryKeyRef.current ?? '')) selectByKey(keys[0]!);
+          setStatus({ kind: 'ok', text: t('tl.multiSelected', { n: keys.length }) });
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [copySelection, cutSelection, pasteSelection, togglePlayback]);
+  }, [copySelection, cutSelection, deleteByKey, duplicateSelection, markUndoStep, pasteSelection, redo, seekTime, selectByKey, splitAtPlayhead, t, togglePlayback, undo]);
 
   const synthesizeClip = useCallback(
     async (clip: ScenarioBeat, trIdx: number) => {
@@ -1879,6 +2617,7 @@ export default function TimelineStudio({
     off.height = formatMeta.exportH;
     const octx = off.getContext('2d');
     if (!octx) return;
+    await sheetStore.whenReady(norm.stageClips.map((sc) => sc.prop));
     drawScenarioFrame(octx, norm, timeRef.current, { width: formatMeta.exportW, height: formatMeta.exportH, ...actorsAt(timeRef.current) });
     const slug = `scenario-plan-${currentEval.beatIndex + 1}-${selectedBeat.mascot}`;
 
@@ -1948,14 +2687,24 @@ export default function TimelineStudio({
     }
   };
 
-  const exportScenarioWebm = async () => {
-    if (typeof MediaRecorder === 'undefined') {
-      setStatus({ kind: 'err', text: t('export.webmUnsupported') });
+  /** Whether the export will carry a sound track (voices, FX, music or the backdrop video's own). */
+  const montageHasAudio = (): boolean =>
+    norm.tracks.some((tr) => tr.clips.some((c) => clipAudioRef.current.has(c.id))) ||
+    (!fxMuted && norm.fxClips.some((f) => !f.muted && (f.volume ?? 0.85) > 0)) ||
+    (!norm.music.muted && norm.music.trackId !== 'none' && norm.music.volume > 0.005) ||
+    Boolean(backdropVideo);
+
+  const exportScenario = async (settings: ExportSettings) => {
+    const mime =
+      typeof MediaRecorder === 'undefined' ? null : pickMime(settings.container, (m) => MediaRecorder.isTypeSupported(m));
+    if (!mime) {
+      setStatus({ kind: 'err', text: t(settings.container === 'mp4' ? 'exp.mp4Unsupported' : 'exp.webmUnsupported') });
       return;
     }
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-    const width = formatMeta.exportW;
-    const height = formatMeta.exportH;
+    const { width, height } = exportSize(formatMeta.exportW, formatMeta.exportH, settings.short);
+    // H.264 has no alpha: an MP4 gets a black ground where the montage is transparent
+    const opaque = settings.container === 'mp4';
+    const fileName = exportFileName(norm.title, settings.container);
     const recCanvas = document.createElement('canvas');
     recCanvas.width = width;
     recCanvas.height = height;
@@ -1970,6 +2719,9 @@ export default function TimelineStudio({
     if (castUsed.length > 0 && !(await rig.whenReady(castUsed))) {
       console.warn('[mascot-studio] a creature stage did not start; it will be missing from the export');
     }
+    // Every sprite sheet the montage shows is read before the first frame is drawn
+    const sheetsMissing = await sheetStore.whenReady(norm.stageClips.map((sc) => sc.prop));
+    if (sheetsMissing.length > 0) setStatus({ kind: 'err', text: t('tl.sheets.missing', { count: sheetsMissing.length }) });
     let exportVideo: HTMLVideoElement | null = null;
     if (backdropVideo) {
       const v = document.createElement('video');
@@ -1984,7 +2736,7 @@ export default function TimelineStudio({
       }
     }
 
-    const videoStream = recCanvas.captureStream(30);
+    const videoStream = recCanvas.captureStream(settings.fps);
     let exportAudioCtx: AudioContext | null = null;
     const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
 
@@ -2015,15 +2767,21 @@ export default function TimelineStudio({
         // The video's own sound goes through the mix: the recorder keeps a single audio track
         if (exportVideo) exportAudioCtx.createMediaElementSource(exportVideo).connect(dest);
         const t0 = exportAudioCtx.currentTime;
+        // Same mixer and limiter as the preview, so the file sounds like what was heard
+        const voiceBus = createSpeakerGuard(exportAudioCtx, dest);
+        voiceBus?.setLevel(norm.mix.voice);
+        const fxBus = createSpeakerGuard(exportAudioCtx, dest);
+        fxBus?.setLevel(norm.mix.fx);
+        const musicBus = createSpeakerGuard(exportAudioCtx, dest);
         for (const item of voicedClips) {
           const src = exportAudioCtx.createBufferSource();
           src.buffer = item.buf;
-          src.connect(dest);
+          src.connect(voiceBus?.input ?? dest);
           src.start(t0 + (item.clip.start ?? 0), 0, item.clip.duration);
         }
-        scheduleExportFxAudio(exportAudioCtx, dest, norm.fxClips, fxMuted);
+        scheduleExportFxAudio(exportAudioCtx, fxBus?.input ?? dest, norm.fxClips, fxMuted);
         if (exportMusicBuf) {
-          scheduleExportMusicAudio(exportAudioCtx, dest, norm, exportMusicBuf);
+          scheduleExportMusicAudio(exportAudioCtx, musicBus?.input ?? dest, norm, exportMusicBuf);
         }
         combinedTracks.push(...dest.stream.getAudioTracks());
       } catch (err) {
@@ -2032,12 +2790,28 @@ export default function TimelineStudio({
     }
 
     const stream = new MediaStream(combinedTracks);
-    const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_500_000 });
+    const hasAudioTrack = combinedTracks.some((tr) => tr.kind === 'audio');
+    const { bps } = videoBitrate(settings, total, hasAudioTrack);
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bps, audioBitsPerSecond: AUDIO_BPS });
+    } catch (err) {
+      if (exportAudioCtx && exportAudioCtx.state !== 'closed') {
+        exportAudioCtx.close().catch((closeErr) => console.warn('[mascot-studio] export audio context close failed:', closeErr));
+      }
+      if (exportVideo) {
+        exportVideo.removeAttribute('src');
+        exportVideo.load();
+      }
+      setStatus({ kind: 'err', text: t('export.failed', { error: err instanceof Error ? err.message : String(err) }) });
+      return;
+    }
     const chunks: Blob[] = [];
     recorder.ondataavailable = (ev) => {
       if (ev.data.size > 0) chunks.push(ev.data);
     };
 
+    rig.setEco(false);
     setRecording(true);
     recordingRef.current = true;
     try {
@@ -2055,7 +2829,10 @@ export default function TimelineStudio({
       const step = () => {
         const elapsed = (performance.now() - start) / 1000;
         if (exportVideo) syncBackdropVideo(exportVideo, elapsed, elapsed < total);
-        rctx.clearRect(0, 0, width, height);
+        if (opaque) {
+          rctx.fillStyle = '#000';
+          rctx.fillRect(0, 0, width, height);
+        } else rctx.clearRect(0, 0, width, height);
         drawScenarioFrame(rctx, norm, elapsed, { width, height, loop: false, ...actorsAt(elapsed) });
         setRecProgress(`${Math.min(elapsed, total).toFixed(1)}s / ${total.toFixed(1)}s`);
         if (elapsed < total) {
@@ -2067,9 +2844,9 @@ export default function TimelineStudio({
       requestAnimationFrame(step);
       await stopped;
 
-      const blob = new Blob(chunks, { type: 'video/webm' });
-      triggerDownload(blob, 'mascot-scenario.webm');
-      setStatus({ kind: 'ok', text: t('export.downloaded', { name: 'mascot-scenario.webm' }) });
+      const blob = new Blob(chunks, { type: mime.split(';')[0] });
+      triggerDownload(blob, fileName);
+      setStatus({ kind: 'ok', text: t('export.downloaded', { name: fileName }) });
     } catch (err) {
       setStatus({ kind: 'err', text: t('export.failed', { error: err instanceof Error ? err.message : String(err) }) });
     } finally {
@@ -2163,6 +2940,9 @@ export default function TimelineStudio({
     selectedStage,
     stageLayout,
   ]);
+
+  // The selected clip's travel, drawn on the stage while the montage is stopped
+  const showPath = !playing && !selectedFx && !selectedStage && !selMusic && activeTrack.clips.length > 0;
 
   const handleCanvasPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -2259,6 +3039,83 @@ export default function TimelineStudio({
     return Math.max(0, Math.round(((clientX - rect.left) / pxRef.current) * 10) / 10);
   }, []);
 
+  // Right click on a lane: close the gap under the pointer, or every gap of the lane (ripple)
+  type GapLane = 'v' | 'fx' | 'obj';
+  type LaneMenu = { x: number; y: number; lane: GapLane; trackIdx: number; gap: Gap | null; blocked: boolean; free: Gap[] };
+  const [laneMenu, setLaneMenu] = useState<LaneMenu | null>(null);
+  const laneMenuRef = useRef<HTMLDivElement>(null);
+  const laneClips = useCallback(
+    (lane: GapLane, trackIdx: number): Placed[] =>
+      lane === 'v' ? (normRef.current.tracks[trackIdx]?.clips ?? []) : lane === 'fx' ? normRef.current.fxClips : normRef.current.stageClips,
+    []
+  );
+  const openLaneMenu = (lane: GapLane, trackIdx: number) => (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const rect = gridRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const at = Math.max(0, (e.clientX - rect.left) / pxRef.current);
+    const clips = laneClips(lane, trackIdx);
+    const gap = gapAt(clips, at);
+    // A character lane moves the others with it: a gap one of them uses cannot close
+    const others: Placed[][] =
+      lane === 'v'
+        ? [...normRef.current.tracks.filter((_, i) => i !== trackIdx).map((tr) => tr.clips), normRef.current.fxClips, normRef.current.stageClips]
+        : [];
+    setLaneMenu({
+      x: e.clientX,
+      y: e.clientY,
+      lane,
+      trackIdx,
+      gap,
+      blocked: Boolean(gap) && freeGaps([gap!], others).length === 0,
+      free: freeGaps(gapsOf(clips), others),
+    });
+  };
+  const closeLaneGaps = useCallback(
+    (menu: LaneMenu, all: boolean) => {
+      setLaneMenu(null);
+      const gaps = all ? menu.free : menu.gap && !menu.blocked ? [menu.gap] : [];
+      if (gaps.length === 0) return;
+      markUndoStep();
+      updateTimeline((draft) => {
+        if (menu.lane === 'v') {
+          // Everything else follows the character lane (FX, stage objects, the other character
+          // tracks), so each keeps its moment against the clips it was placed with
+          draft.tracks.forEach((tr) => {
+            tr.clips = rippleFollowers(tr.clips, gaps);
+          });
+          draft.fxClips = rippleFollowers(draft.fxClips, gaps);
+          draft.stageClips = rippleFollowers(draft.stageClips, gaps);
+        } else if (menu.lane === 'fx') draft.fxClips = rippleFollowers(draft.fxClips, gaps);
+        else draft.stageClips = rippleFollowers(draft.stageClips, gaps);
+      });
+      const len = gaps.reduce((sum, g) => sum + g.end - g.start, 0);
+      setStatus({ kind: 'ok', text: t(menu.lane === 'v' ? 'tl.gapClosedSync' : 'tl.gapClosed', { s: len.toFixed(1) }) });
+    },
+    [markUndoStep, t, updateTimeline]
+  );
+  useEffect(() => {
+    if (!laneMenu) return undefined;
+    laneMenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    const close = () => setLaneMenu(null);
+    const onDown = (e: PointerEvent) => {
+      if (!laneMenuRef.current?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+    };
+  }, [laneMenu]);
+
   const handleLaneDrop = useCallback(
     (laneType: 'v' | 'fx' | 'obj' | 'm1', trackIdx: number, e: DragEvent) => {
       e.preventDefault();
@@ -2293,17 +3150,7 @@ export default function TimelineStudio({
           if (payload.kind === 'handProp') {
             patchBeatById(trackIdx, targetClip.id, { prop: payload.prop });
           } else {
-            applyMotionPresetToClip(
-              {
-                id: payload.presetId,
-                kind: payload.moveStyle ? 'move' : 'entrance',
-                labelKey: 'tl.mvSmooth',
-                ...(payload.moveStyle ? { moveStyle: payload.moveStyle } : {}),
-                ...(payload.entrance ? { entrance: payload.entrance } : {}),
-              },
-              trackIdx,
-              targetClip.id
-            );
+            applyMotionPresetToClip(presetOfPayload(payload), trackIdx, targetClip.id);
           }
         }
       }
@@ -2448,10 +3295,169 @@ export default function TimelineStudio({
     }
   };
 
+  const paletteLabels = (name: string) => paletteLabelsOf(t, name);
+
+  // Small palettes, each opened from its icon on a rail; the set that is open is remembered
+  const palettes = usePaletteSet(['cast', 'clip']);
+  const beatSelected = !selectedFx && !selectedStage && !selMusic;
+  const elementPanels = ELEMENT_PANELS.filter((p) => p.id !== 'sheets' || hasSheetSources);
+  const elementRail: RailItem[] = elementPanels.map((p) => ({ id: p.id, title: t(p.key), icon: p.icon, open: palettes.isOpen(p.id) }));
+  const propertyRail: RailItem[] = PROPERTY_PANELS.map((p) => ({
+    id: p.id,
+    title: t(p.key),
+    icon: p.icon,
+    open: palettes.isOpen(p.id) && (beatSelected || !p.beatOnly),
+    disabled: p.beatOnly && !beatSelected,
+  }));
+
+  // An open palette docked next to its rail takes that side's room: the stage centres in what is left
+  const [palRoom, setPalRoom] = useState<Record<string, PalettePlace & { width: number }>>({});
+  const onPalettePlace = useCallback((id: string, p: PalettePlace, width: number) => setPalRoom((r) => ({ ...r, [id]: { ...p, width } })), []);
+  const viewerRoom = { left: RAIL_ROOM, right: RAIL_ROOM };
+  for (const [id, p] of Object.entries(palRoom)) {
+    const panel = PROPERTY_PANELS.find((x) => x.id === id);
+    if (!palettes.isOpen(id) || (panel?.beatOnly && !beatSelected)) continue;
+    // A palette moved out into the stage floats over it, as the person placed it
+    if (p.dx > RAIL_ROOM + 40) continue;
+    viewerRoom[p.side] = Math.max(viewerRoom[p.side], p.dx + p.width + 8);
+  }
+
+  // The "more" menu closes on a click elsewhere and on Escape
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+    const onDown = (e: PointerEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
+
+  /**
+   * The stage and its controls in full screen. The view first fills the cartridge's window (it
+   * always can), then asks for the real full screen, which the host's frame allows
+   * (`allow="fullscreen"`); Escape leaves both.
+   */
+  const toggleFullView = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch((err: unknown) => console.warn('[mascot-studio] full screen not left:', err));
+      setFullView(false);
+      return;
+    }
+    if (fullView) {
+      setFullView(false);
+      return;
+    }
+    setFullView(true);
+    const el = viewerRef.current;
+    if (el?.requestFullscreen) el.requestFullscreen().catch((err: unknown) => console.warn('[mascot-studio] full screen refused, the view fills the window:', err));
+  }, [fullView]);
+
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFullView(false);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      if (document.fullscreenElement) document.exitFullscreen().catch((err: unknown) => console.warn('[mascot-studio] full screen not left:', err));
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!fullView) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) setFullView(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullView]);
+
+  /**
+   * The highest the timeline goes: the stage keeps WORK_MIN above it. Read from the shell, which
+   * is 0 only without any layout (jsdom); the stage area itself is 0 whenever a saved height
+   * is too tall for the window, the very case this clamp is for.
+   */
+  const dockMax = useCallback(() => {
+    const shell = shellRef.current;
+    if (!shell || shell.clientHeight === 0) return Number.POSITIVE_INFINITY;
+    return Math.max(DOCK_MIN, shell.clientHeight - (barRef.current?.offsetHeight ?? 0) - SPLIT_PX - WORK_MIN);
+  }, []);
+
+  const setDock = useCallback(
+    (h: number, save: boolean) => {
+      const next = Math.round(Math.min(dockMax(), Math.max(DOCK_MIN, h)));
+      dockWanted.current = next;
+      setDockH(next);
+      if (save) writeDockHeight(next);
+    },
+    [dockMax]
+  );
+
+  const onSplitDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    splitDrag.current = { y: e.clientY, h: dockH };
+  };
+  const onSplitMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = splitDrag.current;
+    // Dragging the line down lowers the timeline
+    if (d) setDock(d.h - (e.clientY - d.y), false);
+  };
+  const onSplitUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!splitDrag.current) return;
+    splitDrag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    writeDockHeight(dockH);
+  };
+  const onSplitKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 64 : 16;
+    if (e.key === 'ArrowUp') setDock(dockH + step, true);
+    else if (e.key === 'ArrowDown') setDock(dockH - step, true);
+    else if (e.key === 'Home') setDock(DOCK_MIN, true);
+    else if (e.key === 'End') setDock(dockMax(), true);
+    else return;
+    e.preventDefault();
+  };
+  /** A double click folds the timeline down to its toolbar, and a second one brings it back. */
+  const toggleDockFold = () => {
+    if (dockH > DOCK_MIN + 4) {
+      dockUnfolded.current = dockH;
+      setDock(DOCK_MIN, true);
+    } else {
+      setDock(dockUnfolded.current, true);
+    }
+  };
+
+  // A smaller window, or a height saved in a taller one, never pushes the stage under
+  // WORK_MIN (the observer also reports the first size, so the opening is clamped too). A taller
+  // window gives the timeline back the height the person chose, up to what fits
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => {
+      const max = dockMax();
+      setDockH(Math.min(dockWanted.current, max));
+    });
+    ro.observe(shell);
+    return () => ro.disconnect();
+  }, [dockMax]);
+
   return (
     <main
+      ref={shellRef}
       className="ms-nle-shell"
+      style={{ '--dock-h': `${dockH}px` } as React.CSSProperties}
       onPointerDownCapture={() => {
+        // A click starts a new undo step (a drag that follows belongs to it)
+        markUndoStep();
         ensureTtsAudioCtx();
         ensureFxPlayer().unlock();
         ensureMusicPlayer().unlock();
@@ -2466,226 +3472,201 @@ export default function TimelineStudio({
           {backdropVideo && <video ref={previewVideoRef} className="capture-stage" src={backdropVideo.url} playsInline preload="auto" />}
         </div>
       )}
-      <div className="ms-nle-top">
-        <aside className="ms-panel glass ms-nle-sidebar">
-          {montages && (
-            <section>
-              <div className="ms-sec-head">
-                <h2>{t('tl.montages')}</h2>
-                <button type="button" className="icon-btn" title={t('tl.newMontage')} aria-label={t('tl.newMontage')} onClick={() => {
-                  stopEverything();
-                  onNewMontage?.();
-                }}>
-                  <IconPlus />
-                </button>
-              </div>
-              <div className="ms-preset-list">
-                {montages.map((m) => (
-                  <div key={m.id} className={`ms-montage-row${m.id === currentMontageId ? ' chosen' : ''}`}>
-                    <button
-                      type="button"
-                      className={`ms-preset-btn${m.id === currentMontageId ? ' chosen' : ''}`}
-                      aria-current={m.id === currentMontageId ? 'true' : undefined}
-                      onClick={() => {
-                        if (m.id === currentMontageId) return;
-                        stopEverything();
-                        onSwitchMontage?.(m.id);
-                      }}
-                    >
-                      <span>{m.title}</span>
-                      <small>
-                        {m.tracks}v · {m.duration.toFixed(1)}s
-                      </small>
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      title={t('tl.deleteMontage', { name: m.title })}
-                      aria-label={t('tl.deleteMontage', { name: m.title })}
-                      disabled={synthBusy || recording}
-                      onClick={() => setDeleting(m)}
-                    >
-                      <IconTrash />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-          {deleting && onDeleteMontage && (
-            <ConfirmDialog
-              title={t('tl.deleteMontageQ', { name: deleting.title })}
-              confirmLabel={t('char.delete')}
-              cancelLabel={t('montage.cancel')}
-              onCancel={() => setDeleting(null)}
-              onConfirm={async () => {
-                const target = deleting;
-                stopEverything();
-                const voices = await onDeleteMontage(target.id);
-                setDeleting(null);
-                setStatus({ kind: 'ok', text: t('tl.montageDeleted', { name: target.title, voices }) });
+      <header ref={barRef} className="ms-ws-bar">
+        <div className="ms-ws-group ms-ws-left">
+          <button
+            type="button"
+            className="icon-btn"
+            title={t('tl.backToDashboard')}
+            aria-label={t('tl.backToDashboard')}
+            onClick={() => {
+              stopEverything();
+              onOpenDashboard?.();
+            }}
+          >
+            <IconBack />
+          </button>
+          <input
+            className="ms-ws-title"
+            aria-label={t('tl.title')}
+            title={t('tl.title')}
+            maxLength={80}
+            value={scenario.title ?? ''}
+            onChange={(e) => {
+              const title = e.target.value;
+              setScenario((prev) => ({ ...prev, title }));
+            }}
+          />
+        </div>
+        <div className="ms-ws-group">
+          <div className="segmented" role="group" aria-label={t('tl.format')}>
+            {VIDEO_FORMATS.map((fmt) => (
+              <button
+                key={fmt.id}
+                type="button"
+                className={`icon-btn${norm.format === fmt.id ? ' on' : ''}`}
+                title={fmt.id}
+                aria-label={fmt.id}
+                aria-pressed={norm.format === fmt.id}
+                onClick={() =>
+                  updateTimeline((draft) => {
+                    draft.format = fmt.id;
+                  })
+                }
+              >
+                <FormatGlyph format={fmt.id} />
+              </button>
+            ))}
+          </div>
+          <div className="segmented" role="group" aria-label={t('tl.preview')}>
+            {(['checker', 'dark', 'white', 'chroma'] as const).map((b) => (
+              <button
+                key={b}
+                type="button"
+                className={`icon-btn${bg === b ? ' on' : ''}`}
+                title={t(`bg.${b}` as Key)}
+                aria-label={t(`bg.${b}` as Key)}
+                aria-pressed={bg === b}
+                onClick={() => setBg(b)}
+              >
+                <span className={`ms-swatch bg-${b}`} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          <select
+            className="ms-tl-select ms-ws-backdrop"
+            aria-label={t('tl.backdrop')}
+            title={t('tl.backdrop')}
+            value={backdropVideo ? VIDEO_BACKDROP : norm.background}
+            onChange={(e) => {
+              const nextBg = e.target.value;
+              if (nextBg === IMPORT_VIDEO) {
+                videoInputRef.current?.click();
+                return;
+              }
+              if (nextBg === VIDEO_BACKDROP) return;
+              // A decor chosen replaces the video
+              if (backdropVideo) void onBackdropVideo?.(null);
+              updateTimeline((draft) => {
+                draft.background = nextBg;
+              });
+            }}
+          >
+            {backdropVideo && <option value={VIDEO_BACKDROP}>{`${t('montage.track.video')} · ${backdropVideo.name}`}</option>}
+            {BACKGROUNDS.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+            {onBackdropVideo && <option value={IMPORT_VIDEO}>{`${t('montage.importVideo')}…`}</option>}
+          </select>
+          {onBackdropVideo && (
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                onBackdropVideo(file).catch((err) => {
+                  console.warn('[mascot-studio] video not readable:', file.name, err);
+                  setStatus({ kind: 'err', text: t('montage.videoBad', { name: file.name }) });
+                });
               }}
             />
           )}
-
-          <section>
-            <div className="ms-sec-head">
-              <h2>{t('tl.beats')}</h2>
-              <span className="ms-mono">{norm.tracks.reduce((sum, tr) => sum + tr.clips.length, 0)}</span>
-            </div>
-            <div className="ms-nle-json-row">
-              <button type="button" onClick={() => void exportJson()}>
-                <IconDownload />
-                {t('tl.exportJson')}
-              </button>
-              <label className="ms-nle-file-btn">
-                <IconUpload />
-                <span>{t('tl.importJson')}</span>
-                <input type="file" accept=".json,application/json" hidden onChange={(e) => void importJson(e)} />
-              </label>
-            </div>
-            <div className="ms-preset-list" style={{ marginTop: 6 }}>
-              {norm.tracks.map((tr, ti) =>
-                tr.clips.map((b, ci) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    className={`ms-preset-btn${!selFxId && !selMusic && ti === safeTrackIdx && ci === safeClipIdx ? ' chosen' : ''}`}
-                    onClick={() => {
-                      setPlaying(false);
-                      seekBeat(ti, ci, true);
-                    }}
-                  >
-                    <span>
-                      V{ti + 1} · {nameOf(b.mascot)}
-                    </span>
-                    <small>{b.duration.toFixed(1)}s</small>
-                  </button>
-                ))
-              )}
-            </div>
-          </section>
-        </aside>
-
-        <section className="ms-stage-col">
-          <div className="ms-toolbar">
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-              <div className="segmented" role="group" aria-label="Background">
-                {(['checker', 'dark', 'white', 'chroma'] as const).map((b) => (
-                  <button key={b} type="button" className={bg === b ? 'on' : ''} onClick={() => setBg(b)}>
-                    {t(`bg.${b}` as Key)}
-                  </button>
-                ))}
+        </div>
+        <div className="ms-ws-group ms-ws-right">
+          {captionedCount > 0 && (
+            <span className="ms-ws-voices ms-mono" title={t('tl.voicesStatus', { r: voicedReadyCount, n: captionedCount })}>
+              <IconMic />
+              {voicedReadyCount}/{captionedCount}
+            </span>
+          )}
+          {inHost() && captionedCount > 0 && voicedReadyCount < captionedCount && (
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={synthBusy}
+              title={synthBusy ? t('tl.generatingVoice') : t('tl.genMissingVoices')}
+              aria-label={t('tl.genMissingVoices')}
+              onClick={() => void speakMissingClips()}
+            >
+              <IconSparkle />
+            </button>
+          )}
+          <button type="button" className="primary" disabled={recording} title={t('tl.exportWebm')} aria-label={t('tl.exportWebm')} onClick={() => setExportAsk({ supported: recorderSupport(), hasAudio: montageHasAudio() })}>
+            <IconFilm />
+            <span>{recording && recProgress ? recProgress : t('tl.exportShort')}</span>
+          </button>
+          {exportAsk && (
+            <ExportDialog
+              initial={readExportSettings()}
+              aspectW={formatMeta.exportW}
+              aspectH={formatMeta.exportH}
+              durationSec={norm.totalDuration}
+              hasAudio={exportAsk.hasAudio}
+              transparent={norm.background === 'transparent' && !backdropVideo}
+              supported={exportAsk.supported}
+              t={t}
+              onCancel={() => setExportAsk(null)}
+              onExport={(s) => {
+                writeExportSettings(s);
+                setExportAsk(null);
+                void exportScenario(s);
+              }}
+            />
+          )}
+          {loopsOpen && <LoopPicker invoke={hostInvoke} t={t} onPick={applyMusicBytes} onClose={() => setLoopsOpen(false)} />}
+          <div className="ms-menu-wrap" ref={moreRef}>
+            <button
+              type="button"
+              className="icon-btn"
+              title={t('tl.more')}
+              aria-label={t('tl.more')}
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <IconMore />
+            </button>
+            {moreOpen && (
+              <div className="ms-menu" role="menu" onClick={() => setMoreOpen(false)}>
+                <button type="button" role="menuitem" onClick={() => void exportBeatPng()}>
+                  <IconImage />
+                  <span>{t('tl.exportPng')}</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => void exportBeatSvg()}>
+                  <IconVector />
+                  <span>{t('tl.exportSvg')}</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => void copySnippet()}>
+                  <IconCode />
+                  <span>{t('tl.copySnippet')}</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => void exportJson()}>
+                  <IconSave />
+                  <span>{t('tl.exportJson')}</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => jsonInputRef.current?.click()}>
+                  <IconUpload />
+                  <span>{t('tl.importJson')}</span>
+                </button>
               </div>
-              <div className="segmented" role="group" aria-label={t('tl.format')}>
-                {VIDEO_FORMATS.map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    className={norm.format === fmt.id ? 'on' : ''}
-                    title={fmt.label}
-                    aria-pressed={norm.format === fmt.id}
-                    onClick={() =>
-                      updateTimeline((draft) => {
-                        draft.format = fmt.id;
-                      })
-                    }
-                  >
-                    {fmt.id}
-                  </button>
-                ))}
-              </div>
-              <label style={{ display: 'flex', gap: 4, alignItems: 'center', fontSize: 11.5 }}>
-                <span className="ms-muted">{t('tl.backdrop')}</span>
-                <select
-                  className="ms-tl-select"
-                  aria-label={t('tl.backdrop')}
-                  value={backdropVideo ? VIDEO_BACKDROP : norm.background}
-                  onChange={(e) => {
-                    const nextBg = e.target.value;
-                    if (nextBg === IMPORT_VIDEO) {
-                      videoInputRef.current?.click();
-                      return;
-                    }
-                    if (nextBg === VIDEO_BACKDROP) return;
-                    // A decor chosen replaces the video
-                    if (backdropVideo) void onBackdropVideo?.(null);
-                    updateTimeline((draft) => {
-                      draft.background = nextBg;
-                    });
-                  }}
-                >
-                  {backdropVideo && <option value={VIDEO_BACKDROP}>{`${t('montage.track.video')} · ${backdropVideo.name}`}</option>}
-                  {BACKGROUNDS.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.label}
-                    </option>
-                  ))}
-                  {onBackdropVideo && <option value={IMPORT_VIDEO}>{`${t('montage.importVideo')}…`}</option>}
-                </select>
-              </label>
-              {onBackdropVideo && (
-                <input
-                  ref={videoInputRef}
-                  type="file"
-                  accept="video/*"
-                  hidden
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!file) return;
-                    onBackdropVideo(file).catch((err) => {
-                      console.warn('[mascot-studio] video not readable:', file.name, err);
-                      setStatus({ kind: 'err', text: t('montage.videoBad', { name: file.name }) });
-                    });
-                  }}
-                />
-              )}
-            </div>
-
-            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="icon-btn"
-                title={t('tl.rewind')}
-                aria-label={t('tl.rewind')}
-                onClick={() => {
-                  ensureTtsAudioCtx();
-                  ensureFxPlayer().unlock();
-                  ensureMusicPlayer().unlock();
-                  fxPlayerRef.current?.stopAll();
-                  musicPlayerRef.current?.stop();
-                  stopVoiceSources();
-                  timeRef.current = 0;
-                  prevPlayTimeRef.current = 0;
-                  setTime(0);
-                  setPlaying(true);
-                }}
-              >
-                <IconRewind />
-              </button>
-              <button
-                type="button"
-                className="primary"
-                aria-label={playing ? t('playback.pause') : t('playback.play')}
-                onClick={togglePlayback}
-              >
-                {playing ? <IconPause /> : <IconPlay />}
-                <span>{playing ? t('playback.pause') : t('playback.play')}</span>
-              </button>
-              <button
-                type="button"
-                className={`icon-btn${scenario.loop ? ' chosen' : ''}`}
-                title={t('tl.loop')}
-                aria-label={t('tl.loop')}
-                aria-pressed={scenario.loop}
-                onClick={() => setScenario((prev) => ({ ...prev, loop: !prev.loop }))}
-              >
-                <IconLoop />
-              </button>
-            </div>
+            )}
+            <input ref={jsonInputRef} type="file" accept=".json,application/json" hidden onChange={(e) => void importJson(e)} />
           </div>
+        </div>
+      </header>
 
+      <div className="ms-ws" ref={workRef}>
+        <div
+          ref={viewerRef}
+          className={`ms-viewer fmt-${formatMeta.id.replace(':', '-')}${fullView ? ' full' : ''}`}
+          style={{ '--room-l': `${viewerRoom.left}px`, '--room-r': `${viewerRoom.right}px` } as React.CSSProperties}
+        >
           <div className={`ms-stage-frame ms-nle-stage fmt-${formatMeta.id.replace(':', '-')} bg-${bg}`}>
             <canvas
               ref={canvasRef}
@@ -2709,6 +3690,17 @@ export default function TimelineStudio({
                 <span className="ms-stage-sel-tag">{selectedCanvasBox.label}</span>
               </div>
             )}
+            {showPath && (
+              <StagePathOverlay
+                beat={selectedBeat}
+                width={formatMeta.previewW}
+                height={formatMeta.previewH}
+                hasCaptions={currentEval.activeActors.some((a) => Boolean(a.beat.caption))}
+                labels={{ start: t('tl.pathStart'), end: t('tl.pathEnd') }}
+                onDragStart={markUndoStep}
+                onPatch={patchBeat}
+              />
+            )}
             <div className="ms-stage-badge">
               {t('tl.badge', {
                 i: currentEval.beatIndex + 1,
@@ -2721,67 +3713,228 @@ export default function TimelineStudio({
             </div>
           </div>
 
-          <div className="ms-nle-monitor-footer">
+          <div className="ms-transport">
+            <button
+              type="button"
+              className="icon-btn"
+              title={t('tl.rewind')}
+              aria-label={t('tl.rewind')}
+              onClick={() => {
+                ensureTtsAudioCtx();
+                ensureFxPlayer().unlock();
+                ensureMusicPlayer().unlock();
+                fxPlayerRef.current?.stopAll();
+                musicPlayerRef.current?.stop();
+                stopVoiceSources();
+                timeRef.current = 0;
+                prevPlayTimeRef.current = 0;
+                setTime(0);
+                setPlaying(true);
+              }}
+            >
+              <IconRewind />
+            </button>
+            <button
+              type="button"
+              className="icon-btn primary ms-play"
+              title={playing ? t('playback.pause') : t('playback.play')}
+              aria-label={playing ? t('playback.pause') : t('playback.play')}
+              onClick={togglePlayback}
+            >
+              {playing ? <IconPause /> : <IconPlay />}
+            </button>
+            <button
+              type="button"
+              className={`icon-btn${scenario.loop ? ' chosen' : ''}`}
+              title={t('tl.loop')}
+              aria-label={t('tl.loop')}
+              aria-pressed={scenario.loop}
+              onClick={() => setScenario((prev) => ({ ...prev, loop: !prev.loop }))}
+            >
+              <IconLoop />
+            </button>
+            <input
+              type="range"
+              className="ms-scrub"
+              min={0}
+              max={Math.max(0.1, norm.totalDuration)}
+              step={0.01}
+              value={Math.min(currentEval.time, norm.totalDuration)}
+              aria-label={t('tl.scrub')}
+              aria-valuetext={`${fmtTimecode(currentEval.time)} / ${fmtTimecode(norm.totalDuration)}`}
+              onChange={(e) => {
+                setPlaying(false);
+                seekTime(parseFloat(e.target.value) || 0);
+              }}
+            />
             <span className="ms-nle-timecode">
               {fmtTimecode(currentEval.time)} / {fmtTimecode(norm.totalDuration)}
             </span>
-            {captionedCount > 0 && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span className="ms-mono" style={{ opacity: voicedReadyCount > 0 ? 1 : 0.78 }}>
-                  {t('tl.voicesStatus', { r: voicedReadyCount, n: captionedCount })}
-                </span>
-                {inHost() && voicedReadyCount < captionedCount && (
-                  <button type="button" disabled={synthBusy} onClick={() => void speakMissingClips()}>
-                    <IconMic />
-                    <span>{synthBusy ? t('tl.generatingVoice') : t('tl.genMissingVoices')}</span>
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="ms-export-bar">
-              <button type="button" className="primary" disabled={recording} onClick={() => void exportScenarioWebm()}>
-                <IconFilm />
-                <span>{recording && recProgress ? recProgress : t('tl.exportWebm')}</span>
-              </button>
-              <button type="button" onClick={() => void exportBeatPng()}>
-                <IconDownload />
-                <span>{t('tl.exportPng')}</span>
-              </button>
-              <button type="button" onClick={() => void exportBeatSvg()}>
-                <IconDownload />
-                <span>{t('tl.exportSvg')}</span>
-              </button>
-              <button type="button" onClick={() => void copySnippet()}>
-                <IconCode />
-                <span>{t('tl.copySnippet')}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              title={fullView ? t('tl.fullscreenExit') : t('tl.fullscreen')}
+              aria-label={fullView ? t('tl.fullscreenExit') : t('tl.fullscreen')}
+              aria-pressed={fullView}
+              onClick={toggleFullView}
+            >
+              {fullView ? <IconFullscreenExit /> : <IconFullscreen />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title={t('char.eco')}
+              aria-label={t('char.eco')}
+              aria-pressed={furEco}
+              onClick={() => {
+                writeFurEco(!furEco);
+                setFurEco(!furEco);
+              }}
+            >
+              <IconLeaf />
+            </button>
+            <AudioMixer
+              t={t}
+              onChange={setMixLevel}
+              tracks={[
+                { id: 'voice', label: 'mix.voice', value: norm.mix.voice, max: 1.5 },
+                { id: 'fx', label: 'mix.fx', value: norm.mix.fx, max: 1.5 },
+                { id: 'music', label: 'mix.music', value: norm.music.volume, max: 1.2 },
+              ]}
+            />
           </div>
+        </div>
 
-          {status && (
-            <div className={`ms-status surface ${status.kind}`} role={status.kind === 'err' ? 'alert' : 'status'}>
-              <span>{status.text}</span>
-              {status.kind === 'ok' && status.path && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void showInFolder(status.path!).catch((err: unknown) => {
-                      setStatus({ kind: 'err', text: t('export.failed', { error: err instanceof Error ? err.message : String(err) }) });
-                    })
-                  }
-                >
-                  <IconFolder />
-                  <span>{t('export.reveal')}</span>
-                </button>
+        {status && (
+          <div className={`ms-status surface ms-ws-toast ${status.kind}`} role={status.kind === 'err' ? 'alert' : 'status'}>
+            <span>{status.text}</span>
+            {status.kind === 'ok' && status.path && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={t('export.reveal')}
+                aria-label={t('export.reveal')}
+                onClick={() =>
+                  void showInFolder(status.path!).catch((err: unknown) => {
+                    setStatus({ kind: 'err', text: t('export.failed', { error: err instanceof Error ? err.message : String(err) }) });
+                  })
+                }
+              >
+                <IconFolder />
+              </button>
+            )}
+            <button type="button" className="icon-btn" title={t('montage.cancel')} aria-label={t('montage.cancel')} onClick={() => setStatus(null)}>
+              <IconClose />
+            </button>
+          </div>
+        )}
+
+        {showCode && (
+          <div className="ms-ws-code surface">
+            <button type="button" className="icon-btn" title={t('montage.cancel')} aria-label={t('montage.cancel')} onClick={() => setShowCode(false)}>
+              <IconClose />
+            </button>
+            <pre className="ms-code">{snippet}</pre>
+          </div>
+        )}
+
+        <PaletteRail side="left" label={t('tl.palette.elementsRail')} items={elementRail} onToggle={palettes.toggle} />
+        <PaletteRail side="right" label={t('tl.palette.propertiesRail')} items={propertyRail} onToggle={palettes.toggle} />
+
+        {elementPanels.map((panel, index) =>
+          palettes.isOpen(panel.id) ? (
+            <FloatingPalette
+              key={panel.id}
+              id={panel.id}
+              title={t(panel.key)}
+              icon={panel.icon}
+              side="left"
+              dx={RAIL_ROOM}
+              top={RAIL_TOP + index * RAIL_STEP}
+              width={panel.width}
+              boundsRef={workRef}
+              labels={paletteLabels(t(panel.key))}
+              onClose={() => palettes.close(panel.id)}
+              onPlace={onPalettePlace}
+            >
+              {panel.id === 'sheets' ? (
+                <SheetPalette
+                  t={t}
+                  state={sheetSources}
+                  store={sheetStore}
+                  version={sheetVersion}
+                  selectedProp={selectedStage?.prop ?? null}
+                  onAdd={(prop) => createStagePropClip(prop, timeRef.current)}
+                  onRefresh={readSheetSources}
+                  onDragPayloadStart={(p) => {
+                    dragPayloadRef.current = p;
+                    if (!p) setDropHover(null);
+                  }}
+                />
+              ) : (
+              <TimelineAssetDrawer
+                panel={panel.id}
+                t={t}
+                selectedBeat={selectedBeat}
+                castChoices={castChoices}
+                selectedStagePropId={selectedStage?.prop ?? null}
+                activeMusicId={norm.music.trackId}
+                onSelectBeatMascot={(id) => pickBeatMascot(id)}
+                onApplyHandProp={(propId) => patchBeat({ prop: propId })}
+                onAddStageProp={(propId) => createStagePropClip(propId, timeRef.current)}
+                onApplyMotion={(preset) => applyMotionPresetToClip(preset)}
+                onAddFx={(fxId) => createFxClip(fxId, timeRef.current)}
+                onSelectMusic={(trackId) => {
+                  patchMusic({ trackId, muted: false });
+                  if (trackId !== 'none') ensureMusicPlayer().unlock();
+                }}
+                customMusicName={customMusicName}
+                onPreviewSound={togglePreviewSound}
+                previewingSound={soundPreview}
+                onMusicFile={(file) => void loadCustomMusicFile(file)}
+                onOpenLoops={inHost() ? () => setLoopsOpen(true) : undefined}
+                onDragPayloadStart={(p) => {
+                  dragPayloadRef.current = p;
+                  if (!p) setDropHover(null);
+                }}
+              />
               )}
-            </div>
-          )}
+              {panel.id === 'hand' && (
+              <section>
+                <div className="ms-sec-head">
+                  <h2>{t('section.signText')}</h2>
+                </div>
+                <input
+                  type="text"
+                  maxLength={14}
+                  value={selectedBeat.signText}
+                  placeholder={t('sign.placeholder')}
+                  onChange={(e) => patchBeat({ signText: e.target.value, prop: 'sign' })}
+                />
+              </section>
+              )}
+            </FloatingPalette>
+          ) : null
+        )}
 
-          {showCode && <pre className="ms-code surface">{snippet}</pre>}
-        </section>
-
-        <aside className="ms-panel glass ms-nle-inspector">
-          {selectedFx ? (
+        {PROPERTY_PANELS.map((panel, index) =>
+          palettes.isOpen(panel.id) && (beatSelected || !panel.beatOnly) ? (
+            <FloatingPalette
+              key={panel.id}
+              id={panel.id}
+              title={t(panel.key)}
+              icon={panel.icon}
+              side="right"
+              dx={RAIL_ROOM}
+              top={RAIL_TOP + index * RAIL_STEP}
+              width={panel.width}
+              boundsRef={workRef}
+              labels={paletteLabels(t(panel.key))}
+              onClose={() => palettes.close(panel.id)}
+              onPlace={onPalettePlace}
+            >
+              {panel.id === 'clip' &&
+                (selectedFx ? (
             <section>
               <div className="ms-sec-head">
                 <h2>{t('tl.fxTrack')}</h2>
@@ -2863,11 +4016,11 @@ export default function TimelineStudio({
                 </label>
               </div>
             </section>
-          ) : selectedStage ? (
+                ) : selectedStage ? (
             <section>
               <div className="ms-sec-head">
                 <h2>{t('tl.stageTrack')}</h2>
-                <span className="ms-mono">{selectedStage.prop}</span>
+                <span className="ms-mono">{stagePropLabel(selectedStage.prop)}</span>
               </div>
 
               <label className="ms-tl-field">
@@ -2988,7 +4141,7 @@ export default function TimelineStudio({
                 </label>
               </div>
             </section>
-          ) : selMusic ? (
+                ) : selMusic ? (
             <section>
               <div className="ms-sec-head">
                 <h2>{t('tl.musicTrack')}</h2>
@@ -3072,9 +4225,8 @@ export default function TimelineStudio({
                   <IconVolume muted={norm.music.muted || norm.music.trackId === 'none'} />
                   <span>{t('tl.musicTestSound')}</span>
                 </button>
-                <label className="ms-nle-file-btn">
-                  <IconUpload />
-                  <span>{t('tl.musicLoadCustom')}</span>
+                <label className="ms-nle-file-btn ms-icon-only" title={t('tl.musicFromDisk')} aria-label={t('tl.musicFromDisk')}>
+                  <IconFolder />
                   <input
                     type="file"
                     accept="audio/*"
@@ -3086,10 +4238,20 @@ export default function TimelineStudio({
                     }}
                   />
                 </label>
+                {inHost() && (
+                  <button
+                    type="button"
+                    className="ms-nle-file-btn ms-icon-only"
+                    title={t('tl.musicMyLoops')}
+                    aria-label={t('tl.musicMyLoops')}
+                    onClick={() => setLoopsOpen(true)}
+                  >
+                    <IconLoop />
+                  </button>
+                )}
               </div>
             </section>
-          ) : (
-            <>
+                ) : (
               <section>
                 <div className="ms-sec-head">
                   <h2>{t('tl.selectedBeat')}</h2>
@@ -3137,16 +4299,23 @@ export default function TimelineStudio({
                     />
                     <button
                       type="button"
+                      className="icon-btn"
                       disabled={synthBusy}
-                      title={t('tl.genVoice')}
+                      title={synthBusy ? t('tl.generatingVoice') : t('tl.genVoice')}
+                      aria-label={t('tl.genVoice')}
                       onClick={() => void speakSelectedClip()}
                     >
                       <IconMic />
-                      <span>{synthBusy ? t('tl.generatingVoice') : t('tl.genVoice')}</span>
                     </button>
                   </div>
                 </label>
+                {/* A line typed or a trim can break the clip's gesture: said where it happens */}
+                {selectedIsFur && <GestureIssueNotes clip={selectedBeat} goesOn={selectedGoesOn} twice={selectedPlaysTwice} t={t} />}
 
+              </section>
+                ))}
+              {panel.id === 'voice' && (
+                <section>
                 <div className="ms-tl-voice-actions">
                   <button type="button" disabled={synthBusy} onClick={() => void speakAllClips()}>
                     <IconMic />
@@ -3325,6 +4494,77 @@ export default function TimelineStudio({
                   </div>
                 )}
 
+                </section>
+              )}
+              {panel.id === 'position' && (
+                <>
+                <section className="ms-move-rows">
+                  {(
+                    [
+                      {
+                        kind: 'path',
+                        title: t('tl.pathTitle'),
+                        tiles: PATH_TILES,
+                        current: beatStaysPut(selectedBeat) ? 'stay' : (selectedBeat.moveStyle ?? 'smooth'),
+                        pick: (id: string) =>
+                          patchBeat(
+                            id === 'stay'
+                              ? { toX: selectedBeat.offsetX, toY: selectedBeat.offsetY }
+                              : travelPatch(selectedBeat, id as MoveStyleId)
+                          ),
+                      },
+                      {
+                        kind: 'entrance',
+                        title: t('tl.entranceTitle'),
+                        tiles: ENTRANCE_TILES,
+                        current: selectedBeat.entrance,
+                        pick: (id: string) => patchBeat({ entrance: id }),
+                      },
+                      {
+                        kind: 'exit',
+                        title: t('tl.exitTitle'),
+                        tiles: EXIT_TILES,
+                        current: selectedBeat.exit ?? 'none',
+                        pick: (id: string) => patchBeat({ exit: id }),
+                      },
+                    ] as Array<{ kind: MotionGlyphKind; title: string; tiles: Array<{ id: string; labelKey: Key }>; current: string; pick: (id: string) => void }>
+                  ).map((row) => (
+                    <div key={row.kind} className="ms-move-row" role="group" aria-label={row.title}>
+                      <span className="ms-drawer-sublabel">{row.title}</span>
+                      <div className="ms-move-tiles">
+                        {row.tiles.map((tile) => (
+                          <button
+                            key={tile.id}
+                            type="button"
+                            className={`ms-move-tile${row.current === tile.id ? ' chosen' : ''}`}
+                            aria-pressed={row.current === tile.id}
+                            aria-label={t(tile.labelKey)}
+                            title={t(tile.labelKey)}
+                            onClick={() => {
+                              markUndoStep();
+                              row.pick(tile.id);
+                            }}
+                          >
+                            <MotionGlyph kind={row.kind} id={tile.id} size={30} />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {selectedIsFur && (
+                    <GesturePicker
+                      clip={selectedBeat}
+                      goesOn={selectedGoesOn}
+                      twice={selectedPlaysTwice}
+                      t={t}
+                      onPatch={(patch, step) => {
+                        if (step) markUndoStep();
+                        patchBeat(patch);
+                      }}
+                    />
+                  )}
+                </section>
+                <section>
                 <div className="ms-tl-placement">
                   <label className="ms-tl-field">
                     {t('tl.posX')} ({selectedBeat.offsetX.toFixed(2)})
@@ -3384,25 +4624,10 @@ export default function TimelineStudio({
                       onChange={(e) => patchBeat({ toY: parseFloat(e.target.value) || 0 })}
                     />
                   </label>
-                  <label className="ms-tl-field">
-                    {t('tl.moveStyle')}
-                    <select
-                      className="ms-tl-select"
-                      aria-label={t('tl.moveStyle')}
-                      value={selectedBeat.moveStyle ?? 'smooth'}
-                      style={{ width: '100%' }}
-                      onChange={(e) =>
-                        patchBeat({ moveStyle: e.target.value as 'smooth' | 'waddle' | 'hop' | 'dash' })
-                      }
-                    >
-                      <option value="smooth">{t('tl.mvSmooth')}</option>
-                      <option value="waddle">{t('tl.mvWaddle')}</option>
-                      <option value="hop">{t('tl.mvHop')}</option>
-                      <option value="dash">{t('tl.mvDash')}</option>
-                    </select>
-                  </label>
                 </div>
 
+                </section>
+                  <section>
                 <div className="ms-toggles" style={{ marginTop: 6 }}>
                   <label>
                     <input
@@ -3437,36 +4662,36 @@ export default function TimelineStudio({
                     {t('toggle.shadow')}
                   </label>
                 </div>
-              </section>
-
+                  </section>
+                </>
+              )}
+              {panel.id === 'look' && (
+                <>
+              {selectedFurCast && (
               <section>
                 <div className="ms-sec-head">
-                  <h2>{t('sheet.cast', { n: MASCOTS.length })}</h2>
-                </div>
-                <div className="ms-chip-grid">
-                  {furCast.map((c) => (
+                  <h2>{t('node.lights')}</h2>
+                  {selectedBeat.lights && (
                     <button
-                      key={c.id}
                       type="button"
-                      className={`ms-chip${selectedBeat.mascot === castActorId(c) ? ' chosen' : ''}`}
-                      onClick={() => pickBeatMascot(castActorId(c))}
+                      className="icon-btn"
+                      title={t('lights.fromSheet')}
+                      aria-label={t('lights.fromSheet')}
+                      onClick={() => patchBeat({ lights: undefined })}
                     >
-                      {c.name}
+                      <IconUndo />
                     </button>
-                  ))}
-                  {MASCOTS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className={`ms-chip${selectedBeat.mascot === m.id ? ' chosen' : ''}`}
-                      onClick={() => pickBeatMascot(m.id)}
-                    >
-                      {m.name}
-                    </button>
-                  ))}
+                  )}
                 </div>
+                <LightsEditor
+                  cfg={clipFur(selectedFurCast, selectedBeat.lights)}
+                  onChange={(patch) =>
+                    patchBeat({ lights: { ...lightKeysOf(clipFur(selectedFurCast, selectedBeat.lights)), ...patch } })
+                  }
+                  t={t}
+                />
               </section>
-
+              )}
               <section>
                 <div className="ms-sec-head">
                   <h2>{t('section.style')}</h2>
@@ -3484,7 +4709,6 @@ export default function TimelineStudio({
                   ))}
                 </div>
               </section>
-
               <section>
                 <div className="ms-sec-head">
                   <h2>{t('section.expression')}</h2>
@@ -3502,47 +4726,6 @@ export default function TimelineStudio({
                   ))}
                 </div>
               </section>
-
-              <section>
-                <div className="ms-sec-head">
-                  <h2>{t('section.prop')}</h2>
-                </div>
-                <div className="ms-mini-grid">
-                  {PROPS.map((pr) => (
-                    <MiniPropTile
-                      key={pr.id}
-                      propId={pr.id}
-                      label={pr.label}
-                      selected={selectedBeat.prop === pr.id}
-                      onClick={() => patchBeat({ prop: pr.id })}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              <section>
-                <div className="ms-sec-head">
-                  <h2>{t('section.entrance')}</h2>
-                </div>
-                <select
-                  className="ms-tl-select"
-                  aria-label={t('section.entrance')}
-                  value={selectedBeat.entrance}
-                  style={{ width: '100%' }}
-                  onChange={(e) => {
-                    patchBeat({ entrance: e.target.value });
-                    setPlaying(true);
-                    seekBeat(safeTrackIdx, safeClipIdx, false);
-                  }}
-                >
-                  {ENTRANCES.map((ent) => (
-                    <option key={ent.id} value={ent.id}>
-                      {ent.label}
-                    </option>
-                  ))}
-                </select>
-              </section>
-
               <section>
                 <div className="ms-sec-head">
                   <h2>{t('section.theme')}</h2>
@@ -3560,108 +4743,64 @@ export default function TimelineStudio({
                   ))}
                 </div>
               </section>
-
-              <section>
-                <div className="ms-sec-head">
-                  <h2>{t('section.signText')}</h2>
-                </div>
-                <input
-                  type="text"
-                  maxLength={14}
-                  value={selectedBeat.signText}
-                  placeholder={t('sign.placeholder')}
-                  onChange={(e) => patchBeat({ signText: e.target.value, prop: 'sign' })}
-                />
-              </section>
-            </>
-          )}
-        </aside>
+                </>
+              )}
+            </FloatingPalette>
+          ) : null
+        )}
       </div>
 
-      <TimelineAssetDrawer
-        t={t}
-        selectedBeat={selectedBeat}
-        castChoices={castChoices}
-        selectedStagePropId={selectedStage?.prop ?? null}
-        activeMusicId={norm.music.trackId}
-        onSelectBeatMascot={(id) => pickBeatMascot(id)}
-        onApplyHandProp={(propId) => patchBeat({ prop: propId })}
-        onAddStageProp={(propId) => createStagePropClip(propId, timeRef.current)}
-        onApplyMotion={(preset) => applyMotionPresetToClip(preset)}
-        onAddFx={(fxId) => createFxClip(fxId, timeRef.current)}
-        onSelectMusic={(trackId) => {
-          patchMusic({ trackId, muted: false });
-          if (trackId !== 'none') ensureMusicPlayer().unlock();
-        }}
-        onDragPayloadStart={(p) => {
-          dragPayloadRef.current = p;
-          if (!p) setDropHover(null);
-        }}
-      />
+      <div
+        className="ms-splitter"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={t('tl.resizeTimeline')}
+        title={t('tl.resizeTimeline')}
+        aria-valuemin={DOCK_MIN}
+        aria-valuenow={Math.round(dockH)}
+        tabIndex={0}
+        onPointerDown={onSplitDown}
+        onPointerMove={onSplitMove}
+        onPointerUp={onSplitUp}
+        onPointerCancel={onSplitUp}
+        onKeyDown={onSplitKey}
+        onDoubleClick={toggleDockFold}
+      >
+        <span aria-hidden="true" />
+      </div>
 
-      {/* Premiere-style Full-Width NLE Multi-Track Dock */}
       <section className="ms-nle-dock surface" aria-label={t('tabs.timeline')}>
         <div className="ms-nle-toolbar">
           <div className="ms-nle-tools-left">
-            <button type="button" className="primary" onClick={() => appendBeatFrom(selectedBeat, safeTrackIdx)}>
-              <IconPlus />
-              <span>{t('tl.addBeat')}</span>
+            <button type="button" className="icon-btn primary" title={t('tl.addBeat')} aria-label={t('tl.addBeat')} onClick={() => appendBeatFrom(selectedBeat, safeTrackIdx)}>
+              <IconBeatAdd />
             </button>
             <button
               type="button"
+              className="icon-btn"
+              title={t('tl.captureStudio')}
+              aria-label={t('tl.captureStudio')}
               onClick={() => {
                 appendBeatFrom(studioSpec, safeTrackIdx);
                 setStatus({ kind: 'ok', text: t('tl.addedBeat') });
               }}
             >
               <IconCamera />
-              <span>{t('tl.captureStudio')}</span>
             </button>
-            <button type="button" onClick={addActorTrack}>
-              <IconPlus />
-              <span>{t('tl.addTrack')}</span>
+            <button type="button" className="icon-btn" title={t('tl.addTrack')} aria-label={t('tl.addTrack')} onClick={addActorTrack}>
+              <IconTrackAdd />
             </button>
             <span className="ms-nle-sep" />
-            <select
-              className="ms-tl-select"
-              aria-label={t('tl.fxTrack')}
-              value={newFxId}
-              onChange={(e) => setNewFxId(e.target.value)}
-            >
-              {FX_EFFECTS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-            <button type="button" onClick={addFxAtPlayhead}>
-              <IconPlus />
-              <span>{t('tl.addFx')}</span>
-            </button>
-            <select
-              className="ms-tl-select"
-              aria-label={t('tl.stageTrack')}
-              value={newStagePropId}
-              onChange={(e) => setNewStagePropId(e.target.value)}
-            >
-              {STAGE_PROPS.map((sp) => (
-                <option key={sp.id} value={sp.id}>
-                  {sp.label}
-                </option>
-              ))}
-            </select>
-            <button type="button" onClick={addStagePropAtPlayhead}>
-              <IconPlus />
-              <span>{t('tl.addStageProp')}</span>
+            <FxPicker effects={FX_EFFECTS} t={t} onPick={(fxId) => createFxClip(fxId, timeRef.current)} />
+            <button type="button" className="icon-btn" title={t('tl.addStageProp')} aria-label={t('tl.addStageProp')} onClick={addStagePropAtPlayhead}>
+              <IconBox />
             </button>
             <span className="ms-nle-sep" />
-            <button type="button" title={t('tl.split')} onClick={splitAtPlayhead}>
+            <button type="button" className="icon-btn" title={withKey(t('tl.split'), 'S')} aria-label={t('tl.split')} onClick={splitAtPlayhead}>
               <IconScissors />
-              <span>{t('tl.split')}</span>
             </button>
-            <button type="button" title={t('tl.duplicate')} onClick={duplicateBeat}>
+            <button type="button" className="icon-btn" title={withKey(t('tl.duplicate'), kbd('Ctrl+D'))} aria-label={t('tl.duplicate')} onClick={duplicateSelection}>
               <IconCopy />
-              <span>{t('tl.duplicate')}</span>
             </button>
             <button
               type="button"
@@ -3686,57 +4825,52 @@ export default function TimelineStudio({
             <button
               type="button"
               className="icon-btn"
-              title={t('tl.delete')}
+              title={withKey(t('tl.delete'), t('key.del'))}
               aria-label={t('tl.delete')}
-              disabled={!selectedFx && !selectedStage && activeTrack.clips.length <= 1}
+              disabled={multiSel.size <= 1 && !selectedFx && !selectedStage && activeTrack.clips.length <= 1}
               onClick={deleteSelection}
             >
               <IconTrash />
             </button>
+            <span className="ms-nle-sep" />
+            <button type="button" className="icon-btn" title={withKey(t('tl.undo'), kbd('Ctrl+Z'))} aria-label={t('tl.undo')} disabled={undoCounts.past === 0} onClick={undo}>
+              <IconUndo />
+            </button>
+            <button type="button" className="icon-btn" title={withKey(t('tl.redo'), kbd('Ctrl+Y'))} aria-label={t('tl.redo')} disabled={undoCounts.future === 0} onClick={redo}>
+              <IconRedo />
+            </button>
           </div>
 
           <div className="ms-nle-tools-right">
-            <button
-              type="button"
-              className="icon-btn"
-              title={t('tl.zoomOut')}
-              aria-label={t('tl.zoomOut')}
-              onClick={() => zoomStep(1 / 1.25)}
-            >
+            <button type="button" className="icon-btn" title={t('tl.zoomOut')} aria-label={t('tl.zoomOut')} onClick={() => zoomStep(1 / 1.25)}>
               <IconZoomOut />
             </button>
             <input
               type="range"
+              className="ms-zoom"
               min={25}
               max={240}
               step={5}
               value={pxPerSec}
               aria-label={t('tl.zoom')}
+              aria-valuetext={`${pxPerSec}px/s`}
+              title={`${pxPerSec}px/s`}
               onChange={(e) => setPxPerSec(parseInt(e.target.value, 10) || 95)}
-              style={{ width: 92, padding: 0, border: 'none', background: 'transparent' }}
             />
-            <button
-              type="button"
-              className="icon-btn"
-              title={t('tl.zoomIn')}
-              aria-label={t('tl.zoomIn')}
-              onClick={() => zoomStep(1.25)}
-            >
+            <button type="button" className="icon-btn" title={t('tl.zoomIn')} aria-label={t('tl.zoomIn')} onClick={() => zoomStep(1.25)}>
               <IconZoomIn />
             </button>
-            <button
-              type="button"
-              title={t('tl.zoomFit')}
-              aria-label={t('tl.zoomFit')}
-              onClick={fitTimelineZoom}
-            >
-              {t('tl.zoomFit')}
+            <button type="button" className="icon-btn" title={t('tl.zoomFit')} aria-label={t('tl.zoomFit')} onClick={fitTimelineZoom}>
+              <IconFit />
             </button>
-            <span className="ms-mono">{pxPerSec}px/s</span>
           </div>
         </div>
 
-        <div className="ms-nle-tracks">
+        <div
+          className="ms-nle-tracks"
+          // The ruler and its corner follow the lanes scrolled down: they stay on top, still draggable
+          onScroll={(e) => e.currentTarget.style.setProperty('--nle-sy', `${e.currentTarget.scrollTop}px`)}
+        >
           <div className="ms-nle-headers">
             <div className="ms-nle-corner ms-mono">{currentEval.time.toFixed(1)}s</div>
             {norm.tracks.map((tr, ti) => (
@@ -3826,8 +4960,8 @@ export default function TimelineStudio({
                   <IconVolume muted={norm.music.muted || norm.music.trackId === 'none'} />
                 </button>
               </div>
-              <label className="ms-nle-audio-add" title={t('tl.musicTrack')}>
-                <span>{t('tl.musicLoadCustom')}</span>
+              <label className="ms-nle-head-btn ms-nle-music-src" title={t('tl.musicFromDisk')} aria-label={t('tl.musicFromDisk')}>
+                <IconFolder />
                 <input
                   type="file"
                   accept="audio/*"
@@ -3839,6 +4973,17 @@ export default function TimelineStudio({
                   }}
                 />
               </label>
+              {inHost() && (
+                <button
+                  type="button"
+                  className="ms-nle-head-btn ms-nle-music-src"
+                  title={t('tl.musicMyLoops')}
+                  aria-label={t('tl.musicMyLoops')}
+                  onClick={() => setLoopsOpen(true)}
+                >
+                  <IconLoop />
+                </button>
+              )}
             </div>
           </div>
 
@@ -3868,12 +5013,16 @@ export default function TimelineStudio({
                     key={tr.id}
                     className={`ms-nle-lane v1${dropHover === laneKey ? ' drag-over' : ''}`}
                     {...laneDragProps('v', ti, laneKey)}
+                    onContextMenu={openLaneMenu('v', ti)}
                   >
                     {tr.clips.map((b, ci) => {
                       const left = (b.start ?? 0) * pxPerSec;
                       const width = Math.max(24, b.duration * pxPerSec - 2);
                       const clipName = nameOf(b.mascot);
-                      const isSel = !selFxId && !selStageId && !selMusic && ti === safeTrackIdx && ci === safeClipIdx;
+                      const isSel =
+                        multiSel.size > 0
+                          ? multiSel.has(selKey('v', b.id))
+                          : !selFxId && !selStageId && !selMusic && ti === safeTrackIdx && ci === safeClipIdx;
                       const hasVoice = Boolean(b.voiceEnvelope?.length || clipAudioRef.current.has(b.id));
                       return (
                         <div
@@ -3907,22 +5056,13 @@ export default function TimelineStudio({
                                 patchBeatById(ti, b.id, { prop: payload.prop });
                                 seekBeat(ti, ci, true);
                               } else {
-                                applyMotionPresetToClip(
-                                  {
-                                    id: payload.presetId,
-                                    kind: payload.moveStyle ? 'move' : 'entrance',
-                                    labelKey: 'tl.mvSmooth',
-                                    ...(payload.moveStyle ? { moveStyle: payload.moveStyle } : {}),
-                                    ...(payload.entrance ? { entrance: payload.entrance } : {}),
-                                  },
-                                  ti,
-                                  b.id
-                                );
+                                applyMotionPresetToClip(presetOfPayload(payload), ti, b.id);
                               }
                             }
                           }}
                           onPointerDown={(e) => {
                             if ((e.target as HTMLElement).classList.contains('ms-nle-trim')) return;
+                            if (pickClip(e, selKey('v', b.id))) return;
                             setSelTrackIdx(ti);
                             setSelectedIdx(ci);
                             setSelFxId(null);
@@ -3937,7 +5077,8 @@ export default function TimelineStudio({
                               moved: false,
                             };
                           }}
-                          onClick={() => {
+                          onClick={(e) => {
+                            if (e.ctrlKey || e.metaKey || inGroup(selKey('v', b.id))) return;
                             setPlaying(false);
                             seekBeat(ti, ci, true);
                           }}
@@ -3987,10 +5128,11 @@ export default function TimelineStudio({
               <div
                 className={`ms-nle-lane fx${dropHover === 'fx' ? ' drag-over' : ''}`}
                 {...laneDragProps('fx', 0, 'fx')}
+                onContextMenu={openLaneMenu('fx', 0)}
               >
                 {norm.fxClips.map((fx) => {
                   const meta = FX_EFFECTS.find((x) => x.id === fx.fx);
-                  const isSel = selFxId === fx.id;
+                  const isSel = multiSel.size > 0 ? multiSel.has(selKey('fx', fx.id)) : selFxId === fx.id;
                   return (
                     <div
                       key={fx.id}
@@ -4000,6 +5142,7 @@ export default function TimelineStudio({
                       style={{ left: fx.start * pxPerSec, width: Math.max(36, fx.duration * pxPerSec - 2) }}
                       onPointerDown={(e) => {
                         if ((e.target as HTMLElement).classList.contains('ms-nle-fx-trim')) return;
+                        if (pickClip(e, selKey('fx', fx.id))) return;
                         setSelFxId(fx.id);
                         setSelStageId(null);
                         setSelMusic(false);
@@ -4011,7 +5154,8 @@ export default function TimelineStudio({
                           moved: false,
                         };
                       }}
-                      onClick={() => {
+                      onClick={(e) => {
+                        if (e.ctrlKey || e.metaKey || inGroup(selKey('fx', fx.id))) return;
                         setPlaying(false);
                         setSelFxId(fx.id);
                         setSelStageId(null);
@@ -4061,10 +5205,10 @@ export default function TimelineStudio({
               <div
                 className={`ms-nle-lane obj${dropHover === 'obj' ? ' drag-over' : ''}`}
                 {...laneDragProps('obj', 0, 'obj')}
+                onContextMenu={openLaneMenu('obj', 0)}
               >
                 {norm.stageClips.map((sc) => {
-                  const meta = STAGE_PROPS.find((p) => p.id === sc.prop);
-                  const isSel = selStageId === sc.id;
+                  const isSel = multiSel.size > 0 ? multiSel.has(selKey('obj', sc.id)) : selStageId === sc.id;
                   return (
                     <div
                       key={sc.id}
@@ -4074,6 +5218,7 @@ export default function TimelineStudio({
                       style={{ left: sc.start * pxPerSec, width: Math.max(36, sc.duration * pxPerSec - 2) }}
                       onPointerDown={(e) => {
                         if ((e.target as HTMLElement).classList.contains('ms-nle-obj-trim')) return;
+                        if (pickClip(e, selKey('obj', sc.id))) return;
                         setSelStageId(sc.id);
                         setSelFxId(null);
                         setSelMusic(false);
@@ -4085,7 +5230,8 @@ export default function TimelineStudio({
                           moved: false,
                         };
                       }}
-                      onClick={() => {
+                      onClick={(e) => {
+                        if (e.ctrlKey || e.metaKey || inGroup(selKey('obj', sc.id))) return;
                         setPlaying(false);
                         setSelStageId(sc.id);
                         setSelFxId(null);
@@ -4106,7 +5252,7 @@ export default function TimelineStudio({
                       }}
                     >
                       <span>
-                        {meta?.label ?? sc.prop} · {sc.duration.toFixed(1)}s
+                        {stagePropLabel(sc.prop)} · {sc.duration.toFixed(1)}s
                       </span>
                       <span
                         className="ms-nle-obj-trim"
@@ -4291,6 +5437,32 @@ export default function TimelineStudio({
           </div>
         </div>
       </section>
+      {laneMenu &&
+        createPortal(
+          <div
+            ref={laneMenuRef}
+            className="ms-menu ms-lane-menu"
+            role="menu"
+            aria-label={t('tl.gapMenu')}
+            style={{ left: Math.min(laneMenu.x, window.innerWidth - 260), top: Math.min(laneMenu.y, window.innerHeight - 90) }}
+          >
+            <button type="button" role="menuitem" disabled={!laneMenu.gap || laneMenu.blocked} onClick={() => closeLaneGaps(laneMenu, false)}>
+              <IconCloseGap />
+              <span>
+                {laneMenu.blocked
+                  ? t('tl.closeGapBlocked')
+                  : laneMenu.gap
+                    ? t('tl.closeGapLen', { s: (laneMenu.gap.end - laneMenu.gap.start).toFixed(1) })
+                    : t('tl.closeGap')}
+              </span>
+            </button>
+            <button type="button" role="menuitem" disabled={laneMenu.free.length === 0} onClick={() => closeLaneGaps(laneMenu, true)}>
+              <IconCloseGap />
+              <span>{t('tl.closeAllGaps')}</span>
+            </button>
+          </div>,
+          document.body
+        )}
     </main>
   );
 }

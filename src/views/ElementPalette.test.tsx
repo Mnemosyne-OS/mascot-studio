@@ -68,4 +68,20 @@ describe('the shape palette', () => {
     // A tile is a single change: never grouped with a gesture
     expect(onChange.mock.calls[0]![1]).toBeFalsy();
   });
+
+  it('takes the lids away, and moves, tilts and colours the ears apart from the fur', () => {
+    const onChange = vi.fn();
+    const { unmount } = render(<ElementPalette element="eyes" cfg={{ eyeStyle: 'lumineux' }} onChange={onChange} onClose={() => undefined} t={t as never} />);
+    fireEvent.click(screen.getByRole('button', { name: 'eyes.lidsOff' }));
+    expect(onChange).toHaveBeenLastCalledWith({ lids: 0 }, undefined);
+    unmount();
+    render(<ElementPalette element="ears" cfg={{ ears: 'pointues', earCol: '#c0392b' }} onChange={onChange} onClose={() => undefined} t={t as never} />);
+    fireEvent.change(screen.getByRole('slider', { name: /ears.spread/ }), { target: { value: '0.7' } });
+    expect(onChange).toHaveBeenLastCalledWith({ earX: 0.7 }, true);
+    fireEvent.change(screen.getByRole('slider', { name: /ears.tilt/ }), { target: { value: '-0.5' } });
+    expect(onChange).toHaveBeenLastCalledWith({ earTilt: -0.5 }, true);
+    expect(screen.getByRole('slider', { name: /ears.height/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ears.colorSame' }));
+    expect(onChange).toHaveBeenLastCalledWith({ earCol: '' }, undefined);
+  });
 });

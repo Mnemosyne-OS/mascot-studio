@@ -1,5 +1,6 @@
 /**
- * TimelineAssetDrawer.tsx — Categorized, collapsible asset panel directly above the timeline.
+ * TimelineAssetDrawer.tsx — Categorized asset panel: the montage's floating "Elements" palette
+ * (`embedded`), or a collapsible drawer.
  * Renders cached miniature icons with designed CSS tooltips (zero text walls), live animated
  * character movement previews with an enlarged preview + Apply button, and HTML5 drag payloads
  * for dropping characters, props, motions, FX, and music directly onto timeline tracks.
@@ -17,7 +18,7 @@ import {
   normalizeStageClip,
   type ScenarioBeat,
 } from '@mascot-engine';
-import { IconChevronDown, IconFilm, IconVolume } from './Icons';
+import { IconChevronDown, IconFilm, IconFolder, IconLoop, IconPlay, IconStop, IconVolume } from './Icons';
 import type { Key } from './i18n/strings';
 
 export const MIME_MASCOT_ASSET = 'application/x-mascot-asset';
@@ -30,16 +31,17 @@ export type DragAssetPayload =
   | { kind: 'mascot'; mascot: string }
   | { kind: 'stageProp'; prop: string }
   | { kind: 'handProp'; prop: string }
-  | { kind: 'motion'; presetId: string; moveStyle?: MoveStyleId; entrance?: string }
+  | { kind: 'motion'; presetId: string; moveStyle?: MoveStyleId; entrance?: string; exit?: string }
   | { kind: 'fx'; fx: string }
   | { kind: 'music'; trackId: string };
 
 export interface MotionPreset {
   id: string;
-  kind: 'move' | 'entrance';
+  kind: 'move' | 'entrance' | 'exit';
   labelKey: Key;
   moveStyle?: MoveStyleId;
   entrance?: string;
+  exit?: string;
 }
 
 export const MOTION_PRESETS: MotionPreset[] = [
@@ -52,7 +54,48 @@ export const MOTION_PRESETS: MotionPreset[] = [
   { id: 'ent:slideLeft', kind: 'entrance', labelKey: 'tl.entSlideLeft', entrance: 'slideLeft' },
   { id: 'ent:slideRight', kind: 'entrance', labelKey: 'tl.entSlideRight', entrance: 'slideRight' },
   { id: 'ent:drop', kind: 'entrance', labelKey: 'tl.entDrop', entrance: 'drop' },
+  // In depth and turning: a fur creature turns its body, a flat sticker turns like a card
+  { id: 'ent:fromBack', kind: 'entrance', labelKey: 'tl.entFromBack', entrance: 'fromBack' },
+  { id: 'ent:spinIn', kind: 'entrance', labelKey: 'tl.entSpinIn', entrance: 'spinIn' },
   { id: 'ent:none', kind: 'entrance', labelKey: 'tl.entStatic', entrance: 'none' },
+  { id: 'ex:pop', kind: 'exit', labelKey: 'tl.exPop', exit: 'pop' },
+  { id: 'ex:slideDown', kind: 'exit', labelKey: 'tl.exSlideDown', exit: 'slideDown' },
+  { id: 'ex:slideLeft', kind: 'exit', labelKey: 'tl.exSlideLeft', exit: 'slideLeft' },
+  { id: 'ex:slideRight', kind: 'exit', labelKey: 'tl.exSlideRight', exit: 'slideRight' },
+  { id: 'ex:rise', kind: 'exit', labelKey: 'tl.exRise', exit: 'rise' },
+  { id: 'ex:toBack', kind: 'exit', labelKey: 'tl.exToBack', exit: 'toBack' },
+  { id: 'ex:spinOut', kind: 'exit', labelKey: 'tl.exSpinOut', exit: 'spinOut' },
+  { id: 'ex:none', kind: 'exit', labelKey: 'tl.exNone', exit: 'none' },
+];
+
+/** The motion preset a drag payload carries, rebuilt for applyMotionPreset. */
+export function presetOfPayload(p: { presetId: string; moveStyle?: MoveStyleId; entrance?: string; exit?: string }): MotionPreset {
+  return (
+    MOTION_PRESETS.find((m) => m.id === p.presetId) ?? {
+      id: p.presetId,
+      kind: p.moveStyle ? 'move' : p.exit ? 'exit' : 'entrance',
+      labelKey: 'tl.mvSmooth',
+      ...(p.moveStyle ? { moveStyle: p.moveStyle } : {}),
+      ...(p.entrance ? { entrance: p.entrance } : {}),
+      ...(p.exit ? { exit: p.exit } : {}),
+    }
+  );
+}
+
+/** Whether a preset is what the beat already does. */
+function presetApplied(beat: ScenarioBeat, preset: MotionPreset): boolean {
+  if (preset.kind === 'move') {
+    const moves = Math.abs((beat.toX ?? beat.offsetX) - beat.offsetX) > 0.005 || Math.abs((beat.toY ?? beat.offsetY) - beat.offsetY) > 0.005;
+    return moves && (beat.moveStyle ?? 'smooth') === preset.moveStyle;
+  }
+  if (preset.kind === 'entrance') return beat.entrance === preset.entrance;
+  return (beat.exit ?? 'none') === preset.exit;
+}
+
+const MOTION_GROUPS: Array<{ kind: MotionPreset['kind']; labelKey: Key }> = [
+  { kind: 'move', labelKey: 'tl.pathTitle' },
+  { kind: 'entrance', labelKey: 'tl.entranceTitle' },
+  { kind: 'exit', labelKey: 'tl.exitTitle' },
 ];
 
 const propThumbCache = new Map<string, string | null>();
@@ -343,6 +386,7 @@ function drawAnimatedMotionFrame(
   }
 
   const loopT = nowSec % 1.75;
+  const leaving = preset.kind === 'exit';
   drawMascot(
     ctx,
     {
@@ -350,7 +394,9 @@ function drawAnimatedMotionFrame(
       style,
       theme,
       expression: preset.entrance === 'drop' ? 'shocked' : 'excited',
-      entrance: preset.entrance ?? 'pop',
+      // An exit: the character stands, leaves in the loop's end, and stays gone a moment
+      entrance: leaving ? 'none' : (preset.entrance ?? 'pop'),
+      ...(leaving ? { exit: preset.exit ?? 'none', exitIn: 1.45 - loopT } : {}),
       x: w * 0.5,
       y: h * 0.62,
       size: Math.min(w, h) * 0.74,
@@ -374,8 +420,23 @@ interface TimelineAssetDrawerProps {
   onApplyMotion: (preset: MotionPreset) => void;
   onAddFx: (fxId: string) => void;
   onSelectMusic: (trackId: string) => void;
+  /** The sound loaded as music (from the disk or a MusicLoop loop), shown as its own card. */
+  customMusicName?: string | null;
+  /** A sound file picked from the disk, to become the music. */
+  onMusicFile?: (file: File) => void;
+  /** Opens the MusicLoop loops; absent outside Mnemosyne OS, where they cannot be read. */
+  onOpenLoops?: () => void;
   onDragPayloadStart: (payload: DragAssetPayload | null) => void;
+  /** Plays a few seconds of a music track or an FX sound, or stops it when it is the one playing. */
+  onPreviewSound?: (kind: 'music' | 'fx', id: string) => void;
+  /** The sound being previewed, as `music:<id>` or `fx:<id>`. */
+  previewingSound?: string | null;
+  /** Inside a floating palette: that one category only, always open (the palette closes itself). */
+  panel?: AssetPanel;
 }
+
+/** One palette of the montage per kind of element; stage and hand props are two. */
+export type AssetPanel = 'cast' | 'stage' | 'hand' | 'motion' | 'fx' | 'music';
 
 export function TimelineAssetDrawer({
   t,
@@ -389,10 +450,37 @@ export function TimelineAssetDrawer({
   onApplyMotion,
   onAddFx,
   onSelectMusic,
+  customMusicName = null,
+  onMusicFile,
+  onOpenLoops,
   onDragPayloadStart,
+  onPreviewSound,
+  previewingSound = null,
+  panel,
 }: TimelineAssetDrawerProps) {
-  const [open, setOpen] = useState(true);
-  const [cat, setCat] = useState<DrawerCategory>('props');
+  /** The listen / stop button beside a sound's card. */
+  const previewBtn = (kind: 'music' | 'fx', id: string, name: string) => {
+    if (!onPreviewSound || id === 'none') return null;
+    const on = previewingSound === `${kind}:${id}`;
+    const label = `${on ? t('char.stop') : t('voice.listen')} · ${name}`;
+    return (
+      <button
+        type="button"
+        className="ms-drawer-play"
+        title={label}
+        aria-label={label}
+        aria-pressed={on}
+        onClick={() => onPreviewSound(kind, id)}
+      >
+        {on ? <IconStop /> : <IconPlay />}
+      </button>
+    );
+  };
+
+  const [openState, setOpen] = useState(true);
+  const open = Boolean(panel) || openState;
+  const [catState, setCat] = useState<DrawerCategory>('props');
+  const cat: DrawerCategory = panel ? (panel === 'stage' || panel === 'hand' ? 'props' : panel) : catState;
   const [inspectedMotionId, setInspectedMotionId] = useState<string>('move:waddle');
 
   const miniCanvasMapRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
@@ -470,7 +558,8 @@ export function TimelineAssetDrawer({
   ];
 
   return (
-    <section className="ms-nle-drawer surface" aria-label={t('tl.drawerTitle')}>
+    <section className={`ms-nle-drawer${panel ? ' embedded' : ' surface'}`} aria-label={t('tl.drawerTitle')}>
+      {!panel && (
       <div className="ms-nle-drawer-bar">
         <div className="ms-nle-drawer-tabs" role="tablist" aria-label={t('tl.drawerTitle')}>
           {tabs.map((item) => {
@@ -506,23 +595,26 @@ export function TimelineAssetDrawer({
           </button>
         </div>
       </div>
+      )}
 
       {open && (
         <div className="ms-nle-drawer-body">
           {cat === 'cast' && (
-            <div className="ms-drawer-strip">
+            <div className={`ms-drawer-strip${panel ? ' icons' : ''}`}>
               {castChoices.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   className={`ms-drawer-card${selectedBeat.mascot === c.id ? ' chosen' : ''}`}
+                  title={panel ? c.name : undefined}
+                  aria-label={panel ? c.name : undefined}
                   draggable
                   onDragStart={startDrag({ kind: 'mascot', mascot: c.id })}
                   onDragEnd={() => onDragPayloadStart(null)}
                   onClick={() => onSelectBeatMascot(c.id)}
                 >
-                  {c.thumb && <img src={c.thumb} alt="" width={24} height={24} style={{ pointerEvents: 'none' }} aria-hidden="true" />}
-                  <span>{c.name}</span>
+                  {c.thumb ? <img src={c.thumb} alt="" width={24} height={24} style={{ pointerEvents: 'none' }} aria-hidden="true" /> : panel && <span aria-hidden="true">{c.name.slice(0, 2)}</span>}
+                  {!panel && <span>{c.name}</span>}
                 </button>
               ))}
               {MASCOTS.map((m) => {
@@ -533,14 +625,16 @@ export function TimelineAssetDrawer({
                     key={m.id}
                     type="button"
                     className={`ms-drawer-card${active ? ' chosen' : ''}`}
+                    title={panel ? `${m.name} · ${m.role}` : undefined}
+                    aria-label={panel ? m.name : undefined}
                     draggable
-                    data-tooltip={m.role}
+                    data-tooltip={panel ? undefined : m.role}
                     onDragStart={startDrag({ kind: 'mascot', mascot: m.id })}
                     onDragEnd={() => onDragPayloadStart(null)}
                     onClick={() => onSelectBeatMascot(m.id)}
                   >
-                    {url && <img src={url} alt="" width={24} height={24} style={{ pointerEvents: 'none' }} aria-hidden="true" />}
-                    <span>{m.name}</span>
+                    {url ? <img src={url} alt="" width={24} height={24} style={{ pointerEvents: 'none' }} aria-hidden="true" /> : panel && <span aria-hidden="true">{m.name.slice(0, 2)}</span>}
+                    {!panel && <span>{m.name}</span>}
                   </button>
                 );
               })}
@@ -549,8 +643,9 @@ export function TimelineAssetDrawer({
 
           {cat === 'props' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {panel !== 'hand' && (
               <div className="ms-drawer-subrow">
-                <span className="ms-drawer-sublabel">{t('tl.stagePropsSub')}</span>
+                {!panel && <span className="ms-drawer-sublabel">{t('tl.stagePropsSub')}</span>}
                 <div className="ms-mini-grid">
                   {STAGE_PROPS.map((sp) => (
                     <MiniPropTile
@@ -565,8 +660,10 @@ export function TimelineAssetDrawer({
                   ))}
                 </div>
               </div>
+              )}
+              {panel !== 'stage' && (
               <div className="ms-drawer-subrow">
-                <span className="ms-drawer-sublabel">{t('tl.handPropsSub')}</span>
+                {!panel && <span className="ms-drawer-sublabel">{t('tl.handPropsSub')}</span>}
                 <div className="ms-mini-grid">
                   {PROPS.map((pr) => (
                     <MiniPropTile
@@ -581,16 +678,21 @@ export function TimelineAssetDrawer({
                   ))}
                 </div>
               </div>
+              )}
             </div>
           )}
 
           {cat === 'motion' && (
             <div className="ms-motion-stage">
+              <div className="ms-motion-groups">
+              {MOTION_GROUPS.map((group) => (
+              <div key={group.kind} className="ms-motion-group">
+              <span className="ms-drawer-sublabel">{t(group.labelKey)}</span>
               <div className="ms-motion-minis">
-                {MOTION_PRESETS.map((preset) => {
+                {MOTION_PRESETS.filter((preset) => preset.kind === group.kind).map((preset) => {
                   const tip = t(preset.labelKey);
                   const inspected = inspectedPreset.id === preset.id;
-                  const applied = currentAppliedId === preset.id;
+                  const applied = presetApplied(selectedBeat, preset);
                   return (
                     <button
                       key={preset.id}
@@ -605,6 +707,7 @@ export function TimelineAssetDrawer({
                         presetId: preset.id,
                         ...(preset.moveStyle ? { moveStyle: preset.moveStyle } : {}),
                         ...(preset.entrance ? { entrance: preset.entrance } : {}),
+                        ...(preset.exit ? { exit: preset.exit } : {}),
                       })}
                       onDragEnd={() => onDragPayloadStart(null)}
                       onClick={() => setInspectedMotionId(preset.id)}
@@ -622,6 +725,9 @@ export function TimelineAssetDrawer({
                     </button>
                   );
                 })}
+              </div>
+              </div>
+              ))}
               </div>
 
               <div className="ms-motion-big" aria-label={t('tl.motionPreview')}>
@@ -646,20 +752,22 @@ export function TimelineAssetDrawer({
           {cat === 'fx' && (
             <div className="ms-drawer-strip">
               {FX_EFFECTS.map((fxMeta) => (
-                <button
-                  key={fxMeta.id}
-                  type="button"
-                  className="ms-drawer-card"
-                  style={{ borderLeftColor: fxMeta.accent, borderLeftWidth: 3 }}
-                  draggable
-                  data-tooltip={fxMeta.label}
-                  onDragStart={startDrag({ kind: 'fx', fx: fxMeta.id })}
-                  onDragEnd={() => onDragPayloadStart(null)}
-                  onClick={() => onAddFx(fxMeta.id)}
-                >
-                  <IconFilm />
-                  <span>{fxMeta.label}</span>
-                </button>
+                <span key={fxMeta.id} className="ms-drawer-cardrow">
+                  <button
+                    type="button"
+                    className="ms-drawer-card"
+                    style={{ borderLeftColor: fxMeta.accent, borderLeftWidth: 3 }}
+                    draggable
+                    data-tooltip={fxMeta.label}
+                    onDragStart={startDrag({ kind: 'fx', fx: fxMeta.id })}
+                    onDragEnd={() => onDragPayloadStart(null)}
+                    onClick={() => onAddFx(fxMeta.id)}
+                  >
+                    <IconFilm />
+                    <span>{fxMeta.label}</span>
+                  </button>
+                  {previewBtn('fx', fxMeta.id, fxMeta.label)}
+                </span>
               ))}
             </div>
           )}
@@ -669,22 +777,62 @@ export function TimelineAssetDrawer({
               {MUSIC_TRACKS.map((mMeta) => {
                 const active = activeMusicId === mMeta.id;
                 return (
-                  <button
-                    key={mMeta.id}
-                    type="button"
-                    className={`ms-drawer-card${active ? ' chosen' : ''}`}
-                    draggable
-                    data-tooltip={mMeta.mood}
-                    onDragStart={startDrag({ kind: 'music', trackId: mMeta.id })}
-                    onDragEnd={() => onDragPayloadStart(null)}
-                    onClick={() => onSelectMusic(mMeta.id)}
-                  >
-                    <IconVolume muted={mMeta.id === 'none'} />
-                    <span>{mMeta.label}</span>
-                    {mMeta.bpm > 0 && <span className="ms-mono">{mMeta.bpm}</span>}
-                  </button>
+                  <span key={mMeta.id} className="ms-drawer-cardrow">
+                    <button
+                      type="button"
+                      className={`ms-drawer-card${active ? ' chosen' : ''}`}
+                      draggable
+                      data-tooltip={mMeta.mood}
+                      onDragStart={startDrag({ kind: 'music', trackId: mMeta.id })}
+                      onDragEnd={() => onDragPayloadStart(null)}
+                      onClick={() => onSelectMusic(mMeta.id)}
+                    >
+                      <IconVolume muted={mMeta.id === 'none'} />
+                      <span>{mMeta.label}</span>
+                      {mMeta.bpm > 0 && <span className="ms-mono">{mMeta.bpm}</span>}
+                    </button>
+                    {previewBtn('music', mMeta.id, mMeta.label)}
+                  </span>
                 );
               })}
+              {customMusicName && (
+                <span className="ms-drawer-cardrow">
+                  <button
+                    type="button"
+                    className={`ms-drawer-card${activeMusicId === '__custom__' ? ' chosen' : ''}`}
+                    data-tooltip={customMusicName}
+                    onClick={() => onSelectMusic('__custom__')}
+                  >
+                    <IconVolume />
+                    <span>{customMusicName}</span>
+                  </button>
+                  {previewBtn('music', '__custom__', customMusicName)}
+                </span>
+              )}
+              {(onMusicFile || onOpenLoops) && (
+                <div className="ms-drawer-music-src">
+                  {onMusicFile && (
+                    <label className="ms-nle-file-btn ms-icon-only" title={t('tl.musicFromDisk')} aria-label={t('tl.musicFromDisk')}>
+                      <IconFolder />
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) onMusicFile(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                  {onOpenLoops && (
+                    <button type="button" className="ms-nle-file-btn ms-icon-only" title={t('tl.musicMyLoops')} aria-label={t('tl.musicMyLoops')} onClick={onOpenLoops}>
+                      <IconLoop />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

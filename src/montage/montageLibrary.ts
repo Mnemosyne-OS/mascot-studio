@@ -6,7 +6,7 @@
  * Before this list, the studio held ONE montage (`mascot-studio.timeline`) that a click on a
  * bundled scenario overwrote; that montage becomes the list's current entry on the first read.
  */
-import { normalizeTimeline, SCENARIO_PRESETS, type ScenarioTimeline } from '@mascot-engine';
+import { normalizeTimeline, SCENARIO_PRESETS, type ScenarioTimeline, type VideoFormatId } from '@mascot-engine';
 import { clonePresetTimeline } from '../TimelineStudio';
 import { voiceText } from '../voiceCache';
 
@@ -32,8 +32,9 @@ export const LEGACY_TIMELINE_KEY = 'mascot-studio.timeline';
 type Preset = ScenarioTimeline;
 const presetKey = (p: Preset): string => p.id ?? p.title;
 
-export function blankScenario(title: string): ScenarioTimeline {
-  return { version: 2, title, loop: false, tracks: [] };
+/** An empty timeline; `format` is the video format picked on the dashboard (16:9 when absent). */
+export function blankScenario(title: string, format?: VideoFormatId): ScenarioTimeline {
+  return { version: 2, title, loop: false, tracks: [], ...(format ? { format } : {}) };
 }
 
 function newMontageId(): string {
@@ -159,10 +160,19 @@ export function removeMontage(lib: MontageLibrary, id: string, blankTitle: strin
   return { lib: { ...lib, items, currentId }, removed, orphanTexts, wasCurrent };
 }
 
-/** A new empty montage, made current. */
-export function addBlankMontage(lib: MontageLibrary, title: string): MontageLibrary {
-  const entry: MontageEntry = { id: newMontageId(), scenario: blankScenario(title), updatedAt: Date.now() };
+/** A montage of its own for `scenario`: a blank one, or a film written elsewhere (an agent's). */
+export function newMontageEntry(scenario: ScenarioTimeline): MontageEntry {
+  return { id: newMontageId(), scenario, updatedAt: Date.now() };
+}
+
+/** `entry` goes first and becomes current; every other montage is kept as it was. */
+export function withNewMontage(lib: MontageLibrary, entry: MontageEntry): MontageLibrary {
   return { ...lib, items: [entry, ...lib.items], currentId: entry.id };
+}
+
+/** A new empty montage in the given format, made current. */
+export function addBlankMontage(lib: MontageLibrary, title: string, format?: VideoFormatId): MontageLibrary {
+  return withNewMontage(lib, newMontageEntry(blankScenario(title, format)));
 }
 
 /** The current montage takes a new timeline. */
