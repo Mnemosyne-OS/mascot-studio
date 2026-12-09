@@ -16,6 +16,12 @@ An animation studio for your characters, and the short videos they star in. A
 > Chromium browser outside Mnemosyne OS: voices need the app and were not tested
 > there yet. If something looks wrong, please open an issue.
 
+![The deck: fur Chubis, kawaii, terminal and human mascots](docs/screenshots/01-deck.png)
+
+![A Chubi's sheet with two lights placed around it](docs/screenshots/02-sheet-lights.png)
+
+![The montage: a stage, palettes and a multi-track timeline](docs/screenshots/03-montage.png)
+
 ## What it does
 
 - **A deck of characters.** The Chubis, fur creatures, come first (Chubi, One,
@@ -41,7 +47,8 @@ An animation studio for your characters, and the short videos they star in. A
   its own lights in a clip. The voices are generated in one go.
   Keep as many montages as you like. Deleting one, after you confirm, also
   clears the voices only it used.
-- **Export** the montage as a WebM video, recorded in real time.
+- **Export** the montage as an MP4 video, or a WebM one that keeps a transparent
+  background, recorded in real time.
 - **Agent actions.** An agent working in Mnemosyne OS (in your IDE, for
   example) can read the deck, create and dress characters, give them lines and a
   voice, open a ready-made scenario and generate its voices.

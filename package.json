@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "MascotStudio: an animation studio for your characters (chubi fur creatures, kawaii and terminal mascots). Give them looks, voices and lines, then cut short videos for social networks and export them as WebM videos.",
+  "description": "MascotStudio: an animation studio for your characters (chubi fur creatures, kawaii and terminal mascots). Give them looks, voices and lines, then cut short videos for social networks and export them as MP4 or WebM videos.",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
