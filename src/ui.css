@@ -251,6 +251,37 @@ input[type='color'] {
   border: 1px dashed var(--ms-line);
 }
 
+/* Loading: an arc that turns while a fur stage starts (style-cartouche §7: motion only while
+   something really happens; only transform changes, by steps, so nothing is repainted) */
+.thumb-loading {
+  position: relative;
+}
+.thumb-loading::after,
+.stage-loading {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid var(--ms-line);
+  border-top-color: var(--ms-accent);
+  animation: ms-spin 1s steps(12) infinite;
+}
+.thumb-loading::after {
+  inset: 30%;
+}
+.stage-loading {
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  pointer-events: none;
+}
+@keyframes ms-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Hidden stages that must keep working: inside the viewport and transparent, never moved out of
    it or display:none (Chromium lowers the priority of frames it does not lay out on screen) */
 .offstage {

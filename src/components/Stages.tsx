@@ -98,6 +98,10 @@ export function CharacterThumb({ character, size = 96 }: { character: Character;
     }
     setSrc(url || null);
   }, [character.engine, character.thumb, character.vector]);
-  if (!src) return <span className="thumb thumb-empty" style={{ width: size, height: size }} aria-hidden="true" />;
+  if (!src) {
+    // A fur character without its photo yet: the capture stage is still loading, so it turns
+    const loading = character.engine === 'fur' ? ' thumb-loading' : '';
+    return <span className={`thumb thumb-empty${loading}`} style={{ width: size, height: size }} aria-hidden="true" />;
+  }
   return <img className="thumb" src={src} width={size} height={size} alt="" draggable={false} />;
 }

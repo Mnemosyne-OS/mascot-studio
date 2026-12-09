@@ -33,7 +33,10 @@ export interface FurRig {
   s: number;
 }
 
+/** From the stage page's load (three.js downloaded and run) to its puppetReady: WebGL starting. */
 const READY_TIMEOUT_MS = 15_000;
+/** From the iframe's creation: the page and three.js (~1.5 MB) may come slowly over a web page's network. */
+const LOAD_TIMEOUT_MS = 180_000;
 const SNAPSHOT_TIMEOUT_MS = 8_000;
 
 /** Relative to the page: the cartridge is built with `base: './'` and `fur/` sits beside index.html. */
@@ -51,6 +54,7 @@ export class FurPuppet {
   private readonly onMessage: (e: MessageEvent) => void;
   private disposed = false;
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly onLoad: () => void;
 
   constructor(frameEl: HTMLIFrameElement) {
     this.frameEl = frameEl;
@@ -60,13 +64,22 @@ export class FurPuppet {
       markReady = resolve;
       markFailed = reject;
     });
-    const timer = setTimeout(() => markFailed(new Error('FUR_STAGE_TIMEOUT')), READY_TIMEOUT_MS);
-    this.readyTimer = timer;
+    // The clock for a broken stage starts once its page has loaded: on a slow network (a Space on
+    // Hugging Face) three.js alone took more than 15 s, and the creatures never appeared
+    const arm = (ms: number) => {
+      if (this.readyTimer) clearTimeout(this.readyTimer);
+      this.readyTimer = setTimeout(() => markFailed(new Error('FUR_STAGE_TIMEOUT')), ms);
+    };
+    arm(LOAD_TIMEOUT_MS);
+    this.onLoad = () => {
+      if (this.readyTimer) arm(READY_TIMEOUT_MS);
+    };
+    frameEl.addEventListener('load', this.onLoad);
     this.onMessage = (e: MessageEvent) => {
       if (e.source !== frameEl.contentWindow) return;
       const m = (e.data ?? {}) as { puppetReady?: boolean; snapshot?: string; png?: string; error?: string };
       if (m.puppetReady) {
-        clearTimeout(timer);
+        if (this.readyTimer) clearTimeout(this.readyTimer);
         this.readyTimer = null;
         markReady();
       }
@@ -151,6 +164,8 @@ export class FurPuppet {
     this.disposed = true;
     // A stage taken down before it answered did not fail: nobody waits for it any more
     if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
+    this.frameEl.removeEventListener('load', this.onLoad);
     window.removeEventListener('message', this.onMessage);
     for (const p of this.pending.values()) p.reject(new Error('DISPOSED'));
     this.pending.clear();

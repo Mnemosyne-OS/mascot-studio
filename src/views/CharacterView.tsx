@@ -386,6 +386,7 @@ export function CharacterView({
         </div>
         <div className="stage-box">
           {c.engine === 'fur' ? <FurStage className="stage-frame" title={c.name} onPuppet={setPuppet} /> : <VectorStage className="stage-canvas" character={c} expression={mood} talk={speaking !== null} />}
+          {c.engine === 'fur' && !puppet && <span className="stage-loading" role="status" aria-label={t('stage.loading')} title={t('stage.loading')} />}
           <span className="stage-badge">{scenario ? t(`scen.${scenario}` as Key) : t(`mood.${mood}` as Key)}</span>
           {c.engine === 'fur' && panel && panel !== 'style' && panel !== 'theme' && <ElementPalette element={panel} cfg={fur} onChange={patchFur} onClose={() => setPanel(null)} t={t} />}
         </div>
