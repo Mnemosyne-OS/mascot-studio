@@ -20,6 +20,7 @@ import {
 } from '@mascot-engine';
 import { IconChevronDown, IconFilm, IconFolder, IconLoop, IconPlay, IconStop, IconVolume } from './Icons';
 import type { Key } from './i18n/strings';
+import { libName } from './i18n/libNames';
 
 export const MIME_MASCOT_ASSET = 'application/x-mascot-asset';
 
@@ -625,7 +626,7 @@ export function TimelineAssetDrawer({
                     key={m.id}
                     type="button"
                     className={`ms-drawer-card${active ? ' chosen' : ''}`}
-                    title={panel ? `${m.name} · ${m.role}` : undefined}
+                    title={panel ? `${m.name} · ${libName(t, 'role', m.id, m.role)}` : undefined}
                     aria-label={panel ? m.name : undefined}
                     draggable
                     data-tooltip={panel ? undefined : m.role}
@@ -651,7 +652,7 @@ export function TimelineAssetDrawer({
                     <MiniPropTile
                       key={`drawer-stage-${sp.id}`}
                       propId={sp.id}
-                      label={sp.label}
+                      label={libName(t, 'stage', sp.id, sp.label)}
                       selected={selectedStagePropId === sp.id}
                       dragPayload={{ kind: 'stageProp', prop: sp.id }}
                       onDragPayloadStart={onDragPayloadStart}
@@ -669,7 +670,7 @@ export function TimelineAssetDrawer({
                     <MiniPropTile
                       key={`drawer-hand-${pr.id}`}
                       propId={pr.id}
-                      label={pr.label}
+                      label={libName(t, 'prop', pr.id, pr.label)}
                       selected={selectedBeat.prop === pr.id}
                       dragPayload={{ kind: 'handProp', prop: pr.id }}
                       onDragPayloadStart={onDragPayloadStart}
@@ -758,15 +759,15 @@ export function TimelineAssetDrawer({
                     className="ms-drawer-card"
                     style={{ borderLeftColor: fxMeta.accent, borderLeftWidth: 3 }}
                     draggable
-                    data-tooltip={fxMeta.label}
+                    data-tooltip={libName(t, 'fx', fxMeta.id, fxMeta.label)}
                     onDragStart={startDrag({ kind: 'fx', fx: fxMeta.id })}
                     onDragEnd={() => onDragPayloadStart(null)}
                     onClick={() => onAddFx(fxMeta.id)}
                   >
                     <IconFilm />
-                    <span>{fxMeta.label}</span>
+                    <span>{libName(t, 'fx', fxMeta.id, fxMeta.label)}</span>
                   </button>
-                  {previewBtn('fx', fxMeta.id, fxMeta.label)}
+                  {previewBtn('fx', fxMeta.id, libName(t, 'fx', fxMeta.id, fxMeta.label))}
                 </span>
               ))}
             </div>
@@ -782,16 +783,16 @@ export function TimelineAssetDrawer({
                       type="button"
                       className={`ms-drawer-card${active ? ' chosen' : ''}`}
                       draggable
-                      data-tooltip={mMeta.mood}
+                      data-tooltip={libName(t, 'mood', mMeta.id, mMeta.mood)}
                       onDragStart={startDrag({ kind: 'music', trackId: mMeta.id })}
                       onDragEnd={() => onDragPayloadStart(null)}
                       onClick={() => onSelectMusic(mMeta.id)}
                     >
                       <IconVolume muted={mMeta.id === 'none'} />
-                      <span>{mMeta.label}</span>
+                      <span>{libName(t, 'music', mMeta.id, mMeta.label)}</span>
                       {mMeta.bpm > 0 && <span className="ms-mono">{mMeta.bpm}</span>}
                     </button>
-                    {previewBtn('music', mMeta.id, mMeta.label)}
+                    {previewBtn('music', mMeta.id, libName(t, 'music', mMeta.id, mMeta.label))}
                   </span>
                 );
               })}

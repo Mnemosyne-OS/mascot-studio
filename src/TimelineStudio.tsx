@@ -13,6 +13,7 @@ import {
   MASCOTS,
   MUSIC_TRACKS,
   STAGE_PROPS,
+  STAGE_WORD_MAX,
   STYLES,
   THEMES,
   THEME_IDS,
@@ -144,6 +145,7 @@ import {
   presetOfPayload,
 } from './TimelineAssetDrawer';
 import type { Key } from './i18n/strings';
+import { libName } from './i18n/libNames';
 import { MotionGlyph, type MotionGlyphKind } from './montage/MotionGlyph';
 import { GestureIssueNotes, GesturePicker } from './montage/GesturePicker';
 import { gestureGoesOn, gestureOverBeforeClip, gesturePlaysTwice, withGestureFitted } from './montage/gestureRules';
@@ -419,13 +421,14 @@ const EXIT_TILES: Array<{ id: string; labelKey: Key }> = [
   { id: 'spinOut', labelKey: 'tl.exSpinOut' },
 ];
 
-/** A stage object's name for people: a drawn object's label, or a sprite sheet's. */
-function stagePropLabel(prop: string): string {
+/** A stage object's name for people: a drawn object's label (in their language with `t`), or a sprite sheet's. */
+function stagePropLabel(prop: string, t?: (key: Key) => string): string {
   if (isSheetProp(prop)) {
     const meta = sheetMetaOfProp(prop);
     return meta ? sheetLabel(meta) : prop;
   }
-  return STAGE_PROPS.find((p) => p.id === prop)?.label ?? prop;
+  const label = STAGE_PROPS.find((p) => p.id === prop)?.label ?? prop;
+  return t ? libName(t, 'stage', prop, label) : label;
 }
 
 function computeStageLayout(
@@ -433,7 +436,8 @@ function computeStageLayout(
   ev: TimelineEvaluation,
   width: number,
   height: number,
-  nameOf: (mascot: string) => string
+  nameOf: (mascot: string) => string,
+  propLabel: (prop: string) => string = stagePropLabel
 ): { portrait: boolean; actors: CanvasActorLayout[]; stageItems: CanvasStageItemLayout[] } {
   const portrait = height > width * 1.15;
   const multi = ev.activeActors.length > 1;
@@ -474,7 +478,7 @@ function computeStageLayout(
         cx: width * 0.5 + curX * width,
         cy: height * 0.56 + curY * height,
         radius: Math.max(26, Math.min(width, height) * 0.14 * (sc.scale || 1)),
-        label: stagePropLabel(sc.prop).replace(/^[^\p{L}\p{N}]+/u, '').trim(),
+        label: propLabel(sc.prop).replace(/^[^\p{L}\p{N}]+/u, '').trim(),
       };
     });
 
@@ -2900,8 +2904,8 @@ export default function TimelineStudio({
   }, []);
 
   const stageLayout = useMemo(
-    () => computeStageLayout(norm, currentEval, formatMeta.previewW, formatMeta.previewH, nameOf),
-    [currentEval, formatMeta.previewH, formatMeta.previewW, norm]
+    () => computeStageLayout(norm, currentEval, formatMeta.previewW, formatMeta.previewH, nameOf, (prop) => stagePropLabel(prop, t)),
+    [currentEval, formatMeta.previewH, formatMeta.previewW, norm, t]
   );
 
   const selectedCanvasBox = useMemo(() => {
@@ -3555,7 +3559,7 @@ export default function TimelineStudio({
             {backdropVideo && <option value={VIDEO_BACKDROP}>{`${t('montage.track.video')} · ${backdropVideo.name}`}</option>}
             {BACKGROUNDS.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.label}
+                {libName(t, 'bg', b.id, b.label)}
               </option>
             ))}
             {onBackdropVideo && <option value={IMPORT_VIDEO}>{`${t('montage.importVideo')}…`}</option>}
@@ -3938,7 +3942,7 @@ export default function TimelineStudio({
             <section>
               <div className="ms-sec-head">
                 <h2>{t('tl.fxTrack')}</h2>
-                <span className="ms-mono">{selectedFx.fx}</span>
+                <span className="ms-mono">{libName(t, 'fx', selectedFx.fx)}</span>
               </div>
 
               <label className="ms-tl-field">
@@ -3980,7 +3984,7 @@ export default function TimelineStudio({
                       }
                     }}
                   >
-                    {fxMeta.label}
+                    {libName(t, 'fx', fxMeta.id, fxMeta.label)}
                   </button>
                 ))}
               </div>
@@ -4020,7 +4024,7 @@ export default function TimelineStudio({
             <section>
               <div className="ms-sec-head">
                 <h2>{t('tl.stageTrack')}</h2>
-                <span className="ms-mono">{stagePropLabel(selectedStage.prop)}</span>
+                <span className="ms-mono">{stagePropLabel(selectedStage.prop, t)}</span>
               </div>
 
               <label className="ms-tl-field">
@@ -4054,12 +4058,30 @@ export default function TimelineStudio({
                   <MiniPropTile
                     key={spMeta.id}
                     propId={spMeta.id}
-                    label={spMeta.label}
+                    label={libName(t, 'stage', spMeta.id, spMeta.label)}
                     selected={selectedStage.prop === spMeta.id}
                     onClick={() => patchSelectedStage({ prop: spMeta.id })}
                   />
                 ))}
               </div>
+
+              {(() => {
+                // An object that shows a word (the human cursor's badge) takes the montage's own
+                const defaultWord = STAGE_PROPS.find((p) => p.id === selectedStage.prop)?.word;
+                if (!defaultWord) return null;
+                return (
+                  <label className="ms-tl-field" style={{ marginTop: 8 }}>
+                    {t('tl.stageWord')}
+                    <input
+                      type="text"
+                      maxLength={STAGE_WORD_MAX}
+                      value={selectedStage.word ?? ''}
+                      placeholder={defaultWord}
+                      onChange={(e) => patchSelectedStage({ word: e.target.value })}
+                    />
+                  </label>
+                );
+              })()}
 
               <div className="ms-tl-placement" style={{ marginTop: 8 }}>
                 <label className="ms-tl-field">
@@ -4154,7 +4176,7 @@ export default function TimelineStudio({
                     key={mMeta.id}
                     type="button"
                     className={`ms-chip${norm.music.trackId === mMeta.id ? ' chosen' : ''}`}
-                    title={mMeta.mood}
+                    title={libName(t, 'mood', mMeta.id, mMeta.mood)}
                     onClick={() => {
                       patchMusic({ trackId: mMeta.id, muted: false });
                       if (mMeta.id === 'none') {
@@ -4164,7 +4186,7 @@ export default function TimelineStudio({
                       }
                     }}
                   >
-                    {mMeta.label}
+                    {libName(t, 'music', mMeta.id, mMeta.label)}
                   </button>
                 ))}
                 {customMusicName && (
@@ -4704,7 +4726,7 @@ export default function TimelineStudio({
                       className={`ms-chip${selectedBeat.style === s.id ? ' chosen' : ''}`}
                       onClick={() => patchBeat({ style: s.id })}
                     >
-                      {s.label}
+                      {libName(t, 'style', s.id, s.label)}
                     </button>
                   ))}
                 </div>
@@ -4721,7 +4743,7 @@ export default function TimelineStudio({
                       className={`ms-chip${selectedBeat.expression === ex.id ? ' chosen' : ''}`}
                       onClick={() => patchBeat({ expression: ex.id })}
                     >
-                      {ex.label}
+                      {libName(t, 'exp', ex.id, ex.label)}
                     </button>
                   ))}
                 </div>
@@ -4738,7 +4760,7 @@ export default function TimelineStudio({
                       className={`ms-chip${selectedBeat.theme === id ? ' chosen' : ''}`}
                       onClick={() => patchBeat({ theme: id })}
                     >
-                      {THEMES[id]?.label ?? id}
+                      {libName(t, 'theme', id, THEMES[id]?.label)}
                     </button>
                   ))}
                 </div>
@@ -5095,7 +5117,7 @@ export default function TimelineStudio({
                           </div>
                           <div className="ms-nle-clip-meta">
                             {hasVoice ? 'TTS · ' : ''}
-                            {b.expression} · {b.duration.toFixed(1)}s
+                            {libName(t, 'exp', b.expression)} · {b.duration.toFixed(1)}s
                           </div>
                           <span
                             className="ms-nle-trim"
@@ -5177,7 +5199,7 @@ export default function TimelineStudio({
                       }}
                     >
                       <span>
-                        {meta?.label ?? fx.fx} · {fx.duration.toFixed(1)}s
+                        {libName(t, 'fx', fx.fx, meta?.label)} · {fx.duration.toFixed(1)}s
                       </span>
                       <span
                         className="ms-nle-fx-trim"
@@ -5252,7 +5274,7 @@ export default function TimelineStudio({
                       }}
                     >
                       <span>
-                        {stagePropLabel(sc.prop)} · {sc.duration.toFixed(1)}s
+                        {stagePropLabel(sc.prop, t)} · {sc.duration.toFixed(1)}s
                       </span>
                       <span
                         className="ms-nle-obj-trim"
@@ -5396,7 +5418,7 @@ export default function TimelineStudio({
                     m.trackId === '__custom__'
                       ? `${t('tl.musicCustom')}${customMusicName ? ` · ${customMusicName}` : ''}`
                       : active
-                        ? `${meta?.label ?? m.trackId}${meta?.bpm ? ` · ${t('tl.musicBpm', { bpm: meta.bpm })}` : ''}`
+                        ? `${libName(t, 'music', m.trackId, meta?.label)}${meta?.bpm ? ` · ${t('tl.musicBpm', { bpm: meta.bpm })}` : ''}`
                         : t('tl.musicNone');
                   return (
                     <button
