@@ -11,6 +11,10 @@
 An animation studio for your characters, and the short videos they star in. A
 [Mnemosyne OS](https://github.com/Mnemosyne-OS/Mnemosyne-Neural-OS) cartridge.
 
+**Try it in your browser:** [MascotStudio on Hugging Face](https://huggingface.co/spaces/Mnemosyne-OS/mascot-studio).
+There, the characters speak with Piper in English, French, Spanish and
+Portuguese; the other voices need the app.
+
 > [!WARNING]
 > **MascotStudio is in beta (0.3.0).** It was built and tested on Windows, in a
 > Chromium browser outside Mnemosyne OS: voices need the app and were not tested
