@@ -10,7 +10,7 @@ describe('useLegacyTimeline: dashboard or editor', () => {
   });
 
   it('starts on the dashboard; opening, creating and the agent all land in the editor', () => {
-    const { result } = renderHook(() => useLegacyTimeline('New montage'));
+    const { result } = renderHook(() => useLegacyTimeline('New montage', 'fr'));
     expect(result.current.editing).toBe(false);
     // A card opens its montage
     act(() => result.current.dashboard.onOpen(result.current.dashboard.montages[0]!.id));
@@ -29,7 +29,7 @@ describe('useLegacyTimeline: dashboard or editor', () => {
   });
 
   it("opens an agent's film as a NEW montage and never writes over the one that was open", () => {
-    const { result } = renderHook(() => useLegacyTimeline('New montage'));
+    const { result } = renderHook(() => useLegacyTimeline('New montage', 'fr'));
     // The person opens a montage and edits it
     const openId = result.current.dashboard.montages[0]!.id;
     act(() => result.current.dashboard.onOpen(openId));

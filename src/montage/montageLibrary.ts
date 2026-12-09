@@ -88,7 +88,7 @@ function isLibrary(v: unknown): v is MontageLibrary {
   return !!o && Array.isArray(o.items) && typeof o.currentId === 'string' && Array.isArray(o.seeded);
 }
 
-export function readLibrary(blankTitle: string): MontageLibrary {
+export function readLibrary(blankTitle: string, presets: readonly Preset[] = SCENARIO_PRESETS): MontageLibrary {
   let stored: MontageLibrary | null = null;
   let legacy: ScenarioTimeline | null = null;
   try {
@@ -107,7 +107,7 @@ export function readLibrary(blankTitle: string): MontageLibrary {
       console.warn('[mascot-studio] previous montage unreadable:', err);
     }
   }
-  return seedLibrary(stored, legacy, SCENARIO_PRESETS, blankTitle);
+  return seedLibrary(stored, legacy, presets, blankTitle);
 }
 
 /** False when the browser refused (storage full): the change lives in this window only. */

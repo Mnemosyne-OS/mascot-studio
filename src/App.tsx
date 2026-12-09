@@ -115,7 +115,7 @@ export default function App(): JSX.Element {
   const [hostRefused, setHostRefused] = useState<string | null>(null);
   const [thumbTried, setThumbTried] = useState<Set<string>>(() => new Set());
   const audioRef = useRef<AudioContext | null>(null);
-  const timeline = useLegacyTimeline(t('tl.newMontage'));
+  const timeline = useLegacyTimeline(t('tl.newMontage'), lang);
 
   const selected = cast.find((c) => c.id === selectedId) ?? cast[0];
 

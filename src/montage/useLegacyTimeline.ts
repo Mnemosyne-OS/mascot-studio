@@ -6,7 +6,7 @@
  * Restored on 2026-12-07 after the script montage of 0.2 replaced it (doc 292 §7).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
-import { normalizeTimeline, SCENARIO_PRESETS, type MascotSpec, type NormalizedTimeline, type ScenarioTimeline, type VideoFormatId } from '@mascot-engine';
+import { normalizeTimeline, type MascotSpec, type NormalizedTimeline, type ScenarioTimeline, type VideoFormatId } from '@mascot-engine';
 import { mergeHostState, loadHostState } from '../host';
 import { deleteCachedVoicesByText } from '../voiceCache';
 import {
@@ -28,6 +28,8 @@ import {
 } from '../voiceProfiles';
 import type { BackdropVideo } from './backdropVideo';
 import { probeVideoDuration } from './videoProbe';
+import { localizedPresets } from './presetText';
+import type { Lang } from '../i18n/strings';
 
 export type BgMode = 'checker' | 'dark' | 'white' | 'chroma';
 
@@ -65,18 +67,21 @@ export interface TimelineSnapshot {
   totalCaptioned: number;
 }
 
-/** `blankTitle` names a new empty montage (in the person's language). */
-export function useLegacyTimeline(blankTitle: string) {
+/** `blankTitle` names a new empty montage, and `lang` writes the bundled scenarios (the person's language). */
+export function useLegacyTimeline(blankTitle: string, lang: Lang) {
   const [bg, setBg] = useState<BgMode>('checker');
-  const [library, setLibrary] = useState<MontageLibrary>(() => readLibrary(blankTitle));
+  const presets = useMemo(() => localizedPresets(lang), [lang]);
+  const presetsNow = useRef(presets);
+  presetsNow.current = presets;
+  const [library, setLibrary] = useState<MontageLibrary>(() => readLibrary(blankTitle, presets));
   const libraryNow = useRef(library);
   libraryNow.current = library;
   const current = library.items.find((m) => m.id === library.currentId);
-  const scenario = useMemo(() => scenarioOf(current), [current]);
+  const scenario = useMemo(() => scenarioOf(current, presets), [current, presets]);
   /** What the screen writes lands in the current montage, kept as it was left. */
   const setScenario = useCallback((next: SetStateAction<ScenarioTimeline>) => {
     setLibrary((lib) => {
-      const cur = scenarioOf(lib.items.find((m) => m.id === lib.currentId));
+      const cur = scenarioOf(lib.items.find((m) => m.id === lib.currentId), presetsNow.current);
       const value = typeof next === 'function' ? next(cur) : next;
       return withCurrentScenario(lib, value);
     });
@@ -84,10 +89,10 @@ export function useLegacyTimeline(blankTitle: string) {
   const montages = useMemo<MontageSummary[]>(
     () =>
       library.items.map((m) => {
-        const n = normalizeTimeline(scenarioOf(m));
+        const n = normalizeTimeline(scenarioOf(m, presets));
         return { id: m.id, title: n.title, tracks: n.tracks.length, duration: n.totalDuration, format: n.format, updatedAt: m.updatedAt, timeline: n };
       }),
-    [library.items]
+    [library.items, presets]
   );
   const [selectedIdx, setSelectedIdx] = useState(0);
   /** The Montage tab opens on the dashboard; a montage opened from it shows the editor. */
@@ -222,10 +227,10 @@ export function useLegacyTimeline(blankTitle: string) {
    */
   const deleteMontage = useCallback(
     async (id: string): Promise<number> => {
-      const plan = removeMontage(libraryNow.current, id, blankTitle);
+      const plan = removeMontage(libraryNow.current, id, blankTitle, presetsNow.current);
       if (!plan.removed) return 0;
       const voices = await deleteCachedVoicesByText(plan.orphanTexts);
-      setLibrary((lib) => removeMontage(lib, id, blankTitle).lib);
+      setLibrary((lib) => removeMontage(lib, id, blankTitle, presetsNow.current).lib);
       if (plan.wasCurrent) freshSession();
       return voices;
     },
@@ -326,7 +331,7 @@ export function useLegacyTimeline(blankTitle: string) {
   /** Opens a bundled scenario's montage by id (brought back if it was deleted); throws on an unknown id. */
   const loadScenario = useCallback(
     (scenarioId: string) => {
-      const preset = SCENARIO_PRESETS.find((p) => p.id === scenarioId);
+      const preset = presetsNow.current.find((p) => p.id === scenarioId);
       if (!preset) throw new Error(`Unknown scenarioId "${scenarioId}"`);
       const key = preset.id ?? preset.title;
       let entry = libraryNow.current.items.find((m) => m.presetId === key);
@@ -339,7 +344,7 @@ export function useLegacyTimeline(blankTitle: string) {
       setLibrary((lib) => ({ ...lib, currentId: id }));
       freshSession();
       setEditing(true);
-      const rebuilt = normalizeTimeline(scenarioOf(entry));
+      const rebuilt = normalizeTimeline(scenarioOf(entry, presetsNow.current));
       return { scenarioId, title: rebuilt.title, tracks: rebuilt.tracks.length, duration: rebuilt.totalDuration };
     },
     [freshSession]
