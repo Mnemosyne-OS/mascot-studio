@@ -56,4 +56,10 @@ describe('bundled scenarios in the person language', () => {
       for (const tr of film(lang).tracks!) for (const c of tr.clips) expect(shipped.has(c.mascot.replace(/^cast:/, ''))).toBe(true);
     }
   });
+  it('lists the film in all three languages, the interface one first', () => {
+    const titles = (lang: 'en' | 'fr' | 'es') =>
+      localizedPresets(lang).filter((p) => p.id?.startsWith(STUDIO_FILM_ID)).map((p) => p.title);
+    expect(titles('fr')).toEqual(['⚡ MascotStudio en 30 secondes', '⚡ MascotStudio in 30 seconds', '⚡ MascotStudio en 30 segundos']);
+    expect(new Set(localizedPresets('es').map((p) => p.id)).size).toBe(localizedPresets('es').length);
+  });
 });

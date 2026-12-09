@@ -567,7 +567,7 @@ describe('MascotStudio App', () => {
     fireEvent.click(screen.getByRole('button', { name: `Delete ${first}` }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(rows()).not.toContain(first));
-    expect(rows()).toEqual(['⚡ MascotStudio in 30 seconds']);
+    expect(rows()).toEqual(['⚡ MascotStudio in 30 seconds', '⚡ MascotStudio en 30 secondes', '⚡ MascotStudio en 30 segundos']);
     expect(document.querySelector('.ms-dash-card.chosen .ms-dash-title')?.textContent).toBe(rows()[0]);
     unmount();
     render(<App />);

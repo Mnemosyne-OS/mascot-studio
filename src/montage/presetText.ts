@@ -4,7 +4,7 @@
  * not write), and its characters speak that language. An untouched bundled scenario is read through
  * this each time, so it follows a change of language; one the person edited keeps its own copy.
  * The studio adds its own film, "MascotStudio in 30 seconds", written once per language (films/),
- * after the library's scenarios.
+ * after the library's scenarios: the interface's language first, then the two others.
  */
 import { SCENARIO_PRESETS, type ScenarioTimeline } from '@mascot-engine';
 import { translate, type Key, type Lang } from '../i18n/strings';
@@ -53,5 +53,10 @@ export function localizedPresets(lang: Lang, presets: readonly ScenarioTimeline[
       })),
     };
   });
-  return [...translated, { ...FILMS[written], id: STUDIO_FILM_ID }];
+  const others = (['en', 'fr', 'es'] as const).filter((l) => l !== written);
+  return [
+    ...translated,
+    { ...FILMS[written], id: STUDIO_FILM_ID },
+    ...others.map((l) => ({ ...FILMS[l], id: `${STUDIO_FILM_ID}-${l}` })),
+  ];
 }

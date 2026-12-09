@@ -2075,6 +2075,8 @@ export default function TimelineStudio({
     setSelectedIdx(nextIdx);
   }, [activeTrack.clips.length, deleteGroupSel, safeClipIdx, safeTrackIdx, selectedBeat.id, selectedFx, selectedStage, setSelectedIdx, updateTimeline]);
 
+  /** Generates the lines that have no voice yet, then plays (set once runSpeakAll exists). */
+  const speakMissingThenPlayRef = useRef<(() => Promise<void>) | null>(null);
   const togglePlayback = useCallback(() => {
     ensureTtsAudioCtx();
     ensureFxPlayer().unlock();
@@ -2091,8 +2093,11 @@ export default function TimelineStudio({
       if (inHost()) {
         const clips = normRef.current.tracks.flatMap((tr) => tr.clips).filter((c) => Boolean(c.caption.trim()));
         const missingVoices = clips.filter((c) => !clipAudioRef.current.has(c.id)).length;
-        if (missingVoices > 0) {
-          setStatus({ kind: 'err', text: t('tl.voicesMissingNotice', { n: missingVoices }) });
+        // A line without its voice is spoken first, so Play never runs silent
+        if (missingVoices > 0 && speakMissingThenPlayRef.current) {
+          setStatus({ kind: 'ok', text: t('tl.voicesMissingNotice', { n: missingVoices }) });
+          void speakMissingThenPlayRef.current();
+          return;
         }
       }
     }
@@ -2592,6 +2597,14 @@ export default function TimelineStudio({
 
   const speakAllClips = useCallback(() => runSpeakAll(false, false), [runSpeakAll]);
   const speakMissingClips = useCallback(() => runSpeakAll(false, true), [runSpeakAll]);
+  speakMissingThenPlayRef.current = async () => {
+    if (synthBusy) return;
+    await runSpeakAll(false, true);
+    // A first line can time out while the voice itself downloads: one more pass picks it up
+    const voiced = normRef.current.tracks.flatMap((tr) => tr.clips).filter((c) => c.caption.trim());
+    if (voiced.some((c) => !clipAudioRef.current.has(c.id))) await runSpeakAll(false, true);
+    setPlaying(true);
+  };
 
   useEffect(() => {
     if (!speakAllActionRef) return;
