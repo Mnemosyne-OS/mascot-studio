@@ -41,6 +41,10 @@ An animation studio for your characters, and the short videos they star in. A
 - **Voices.** Each character speaks with a voice engine of Mnemosyne OS
   (Qwen3-TTS, Chatterbox or Piper), a cloned voice from your library, or a voice
   you describe in words.
+- **Languages.** The interface is in English, French and Spanish, and follows
+  the language of Mnemosyne OS (other languages show it in English). A character
+  speaks in 8 languages: English, French, Spanish, German, Portuguese, Italian,
+  Chinese and Japanese.
 - **Montage.** A multi-track timeline in 16:9, 9:16 or 1:1: a track per
   character, a line of dialogue per beat in a speech bubble, sound effects
   picked from a list (each one can be heard first) and music, over a decor or a
