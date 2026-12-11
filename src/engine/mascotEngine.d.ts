@@ -33,6 +33,8 @@ declare module '@mascot-engine' {
     defaultDuration: number;
     defaultX: number;
     defaultY: number;
+    /** The word the object shows when its clip names none (only objects that show one). */
+    word?: string;
   }
 
   export interface StageClip {
@@ -50,6 +52,8 @@ declare module '@mascot-engine' {
     flipX?: boolean;
     behindActors?: boolean;
     shadow?: boolean;
+    /** The word written on the object (the human cursor's badge), at most STAGE_WORD_MAX characters. */
+    word?: string;
   }
 
   export interface EntranceMeta {
@@ -146,6 +150,7 @@ declare module '@mascot-engine' {
   export const EXPRESSIONS: ExpressionMeta[];
   export const PROPS: PropMeta[];
   export const STAGE_PROPS: StagePropMeta[];
+  export const STAGE_WORD_MAX: number;
   export const STAGE_PROP_IDS: string[];
   export const ENTRANCES: EntranceMeta[];
   /** How a character leaves at the end of its clip. */

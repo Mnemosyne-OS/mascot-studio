@@ -18,6 +18,7 @@ import {
   EXPRESSION_IDS,
   PROP_IDS,
   STAGE_PROP_IDS,
+  STAGE_WORD_MAX,
   ENTRANCE_IDS,
   EXIT_IDS,
 } from './catalog.mjs';
@@ -96,6 +97,7 @@ export {
   EXPRESSION_IDS,
   PROP_IDS,
   STAGE_PROP_IDS,
+  STAGE_WORD_MAX,
   ENTRANCE_IDS,
   EXIT_IDS,
   drawStageProp,

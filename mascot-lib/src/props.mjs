@@ -9,6 +9,9 @@ import { TAU, clamp, computeEntrance, easeOutBack } from './motion.mjs';
 import { CanvasTarget } from './gfx.mjs';
 import { drawSixPointStar } from './humanEngine.mjs';
 import { resolvePalette } from './palettes.mjs';
+import { STAGE_PROPS } from './catalog.mjs';
+
+const HUMAN_CURSOR_WORD = STAGE_PROPS.find((p) => p.id === 'humanCursor')?.word ?? 'HUMAIN';
 
 function drawArm(g, ax, ay, hx, hy, color, ink, strokeW = 4.2, handR = 11) {
   const mx = (ax + hx) / 2;
@@ -817,7 +820,7 @@ export function drawStageProp(ctx, stageClip, width = 680, height = 680) {
   else if (id === 'heels') drawHeelsProp(g, 0, 0, localT, ink);
   else if (id === 'sneaker') drawSneakerProp(g, 0, 0, localT, ink);
   else if (id === 'lockedDoor') drawLockedDoorProp(g, 0, 0, localT, ink);
-  else if (id === 'humanCursor') drawHumanCursorProp(g, 0, 0, localT, ink);
+  else if (id === 'humanCursor') drawHumanCursorProp(g, 0, 0, localT, ink, stageClip.word);
   else if (id === 'easterEgg') drawEasterEggProp(g, 0, 0, localT, ink);
   else if (id === 'secretCode') drawSecretCodeProp(g, 0, 0, localT, ink);
   else if (id === 'thoughtCloud') drawThoughtCloudProp(g, 0, 0, localT, ink);
@@ -935,7 +938,8 @@ function drawLockedDoorProp(g, x, y, time, ink) {
   g.pop();
 }
 
-function drawHumanCursorProp(g, x, y, time, ink) {
+/** `word`: the badge over the screen, the montage's own (the default is French). */
+function drawHumanCursorProp(g, x, y, time, ink, word) {
   const hoverY = Math.sin(time * 4.5) * 4;
   const cursorX = Math.sin(time * 3.1) * 8;
   g.push({ tx: x, ty: y });
@@ -983,7 +987,10 @@ function drawHumanCursorProp(g, x, y, time, ink) {
   );
   g.pop();
 
-  g.text('HUMAIN', -12, -23, { fontSize: 9, fontWeight: 900, fill: '#FDE68A' });
+  const badge = typeof word === 'string' && word.trim() ? word.trim() : HUMAN_CURSOR_WORD;
+  // Seven letters fit the screen at 9 px; a longer word shrinks instead of spilling over its frame
+  const badgeSize = badge.length > 7 ? Math.max(5, (9 * 7) / badge.length) : 9;
+  g.text(badge, -12, -23, { fontSize: badgeSize, fontWeight: 900, fill: '#FDE68A' });
   g.pop();
 }
 

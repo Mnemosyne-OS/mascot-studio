@@ -255,7 +255,8 @@ export const STAGE_PROPS = [
   { id: 'wand', label: '🪄 Baguette magique', defaultDuration: 3.5, defaultX: 0.0, defaultY: -0.14 },
   { id: 'heels', label: '👠 Escarpin royal', defaultDuration: 3.6, defaultX: 0.0, defaultY: -0.12 },
   { id: 'sneaker', label: '👟 Basket stylée', defaultDuration: 3.6, defaultX: 0.0, defaultY: -0.12 },
-  { id: 'humanCursor', label: '👆 Le Grand Humain', defaultDuration: 4.5, defaultX: 0.0, defaultY: -0.14 },
+  // `word`: the word the object shows, when the clip names none (a stage clip's `word` replaces it)
+  { id: 'humanCursor', label: '👆 Le Grand Humain', defaultDuration: 4.5, defaultX: 0.0, defaultY: -0.14, word: 'HUMAIN' },
   { id: 'easterEgg', label: '🥚 Easter Egg Doré', defaultDuration: 4.2, defaultX: 0.0, defaultY: -0.14 },
   { id: 'secretCode', label: '📝 Bêtise dans le Code', defaultDuration: 4.2, defaultX: 0.0, defaultY: -0.14 },
   { id: 'thoughtCloud', label: '💭 Pensée Humaine', defaultDuration: 4.5, defaultX: 0.0, defaultY: -0.18 },
@@ -265,6 +266,8 @@ export const STAGE_PROPS = [
 ];
 
 export const STAGE_PROP_IDS = STAGE_PROPS.map((p) => p.id);
+/** The longest word an object shows (a stage clip's `word`): past 7 letters the text shrinks to fit. */
+export const STAGE_WORD_MAX = 12;
 
 export const ENTRANCES = [
   { id: 'none', label: 'Statique' },

@@ -7,7 +7,7 @@
  * @module mascot-lib/timeline
  */
 
-import { MASCOTS } from './catalog.mjs';
+import { MASCOTS, STAGE_WORD_MAX } from './catalog.mjs';
 import { clamp, easeOutBack, easeOutCubic, lerp } from './motion.mjs';
 import { resolvePalette } from './palettes.mjs';
 import { computeSceneShake, drawSceneBackgroundCropped, drawSceneFxClip } from './backgrounds.mjs';
@@ -237,6 +237,10 @@ export function normalizeStageClip(raw = {}, idx = 0) {
   const toY = raw.toY !== undefined && Number.isFinite(rawToY) ? clamp(rawToY, -0.42, 0.46) : y;
   const rawScale = Number(raw.scale);
   const scale = Number.isFinite(rawScale) ? clamp(Math.round(rawScale * 100) / 100, 0.35, 3.6) : 1;
+  // The word written on an object that shows one (the human cursor's badge): each montage carries
+  // its own, in its own language. Absent, the object shows its default word
+  // Only leading spaces go: a space typed at the end of the field is the start of a second word
+  const word = typeof raw.word === 'string' && raw.word.trim() ? raw.word.replace(/^\s+/, '').slice(0, STAGE_WORD_MAX) : '';
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `stage-${idx + 1}`,
     prop: typeof raw.prop === 'string' && raw.prop.trim() ? raw.prop.trim() : 'mac',
@@ -252,6 +256,7 @@ export function normalizeStageClip(raw = {}, idx = 0) {
     flipX: Boolean(raw.flipX),
     behindActors: Boolean(raw.behindActors),
     shadow: raw.shadow !== false,
+    ...(word ? { word } : {}),
   };
 }
 

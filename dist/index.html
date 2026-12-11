@@ -4,10 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MascotStudio — Mnemosyne OS</title>
-    <script type="module" crossorigin src="./assets/index-CRCD2GL7.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Id-k-bZH.css">
+    <script type="module" crossorigin src="./assets/index-k98GBe54.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-j5y5W4zb.css">
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Shown while the interface's script downloads (seconds on a slow line); React replaces it -->
+    <style>
+      .ms-boot { position: fixed; inset: 0; display: grid; place-items: center; }
+      .ms-boot i {
+        width: 36px; height: 36px; border-radius: 50%;
+        border: 3px solid color-mix(in srgb, var(--accent, #8b7cf6) 25%, transparent);
+        border-top-color: var(--accent, #8b7cf6);
+        animation: ms-boot-spin 0.9s steps(12) infinite;
+      }
+      @keyframes ms-boot-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .ms-boot i { animation: none; } }
+    </style>
+    <div id="root"><div class="ms-boot" role="progressbar" aria-busy="true"><i></i></div></div>
   </body>
 </html>

@@ -5,14 +5,20 @@
  * this each time, so it follows a change of language; one the person edited keeps its own copy.
  * The studio adds its own film, "MascotStudio in 30 seconds", written once per language (films/),
  * after the library's scenarios: the interface's language first, then the two others.
+ * Last comes its Christmas story, "The Night Without Snow", played by the Christmas pack and
+ * written in English only: it is listed in English whatever the interface's language.
  */
 import { SCENARIO_PRESETS, type ScenarioTimeline } from '@mascot-engine';
 import { translate, type Key, type Lang } from '../i18n/strings';
 import filmEn from './films/mascotstudio-30s.en.json';
 import filmEs from './films/mascotstudio-30s.es.json';
 import filmFr from './films/mascotstudio-30s.fr.json';
+import christmasStory from './films/noel-story.en.json';
 
 export const STUDIO_FILM_ID = 'mascotstudio-30s';
+/** The studio's Christmas story, written in English only. */
+export const CHRISTMAS_STORY_ID = 'noel-story';
+const CHRISTMAS_STORY = christmasStory as unknown as ScenarioTimeline;
 const FILMS: Record<'en' | 'fr' | 'es', ScenarioTimeline> = {
   en: filmEn as unknown as ScenarioTimeline,
   fr: filmFr as unknown as ScenarioTimeline,
@@ -58,5 +64,6 @@ export function localizedPresets(lang: Lang, presets: readonly ScenarioTimeline[
     ...translated,
     { ...FILMS[written], id: STUDIO_FILM_ID },
     ...others.map((l) => ({ ...FILMS[l], id: `${STUDIO_FILM_ID}-${l}` })),
+    { ...CHRISTMAS_STORY, id: CHRISTMAS_STORY_ID },
   ];
 }

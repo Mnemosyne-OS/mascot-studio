@@ -581,7 +581,8 @@ function buildEars() {
 // ---------- accessories ----------
 const accGroup = new THREE.Group(); body.add(accGroup);
 function buildAcc() {
-  for (const e of [...accGroup.children]) { e.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); accGroup.remove(e); }
+  // The beard's fur shells share the outline material with the body: never dispose that one
+  for (const e of [...accGroup.children]) { e.traverse((o) => { o.geometry?.dispose(); if (o.material !== outlineMat) o.material?.dispose(); }); accGroup.remove(e); }
   const top = 1 + C.len * 0.55;
   const hat = new THREE.Group();
   hat.position.y = top;
@@ -611,6 +612,82 @@ function buildAcc() {
     add(new THREE.CylinderGeometry(0.3, 0.32, 0.42, 48), '#2b2533', [0, top + 0.17, 0]);
     add(new THREE.CylinderGeometry(0.325, 0.325, 0.08, 48), '#b83a3a', [0, top + 0.02, 0]);
   }
+  // The Christmas hats sit down into the fur, not on its tips, and are a little larger
+  const cap = (size) => { const g = new THREE.Group(); g.position.y = -(0.12 + C.len * 0.35); g.scale.setScalar(size); hat.add(g); return g; };
+  if (C.acc === 'pere-noel') {
+    santaHat(cap(1.3), '#c8102e', '#f4f1ec', '#ffffff', -0.95);
+    // A white beard under the mouth and a moustache above it, in fur like the body
+    const beard = onFace(0, -0.66, -0.12);
+    const bg = new THREE.SphereGeometry(0.5, 48, 32); bg.scale(1.05, 0.78, 0.5);
+    furShells(beard, bg, 18, false, [1, 1], beardU);
+    for (const s of [-1, 1]) {
+      const m = onFace(s * 0.15, -0.27, 0.06);
+      const mg = new THREE.SphereGeometry(0.15, 32, 16); mg.scale(1.25, 0.55, 0.6);
+      m.rotation.z = s * 0.35;
+      furShells(m, mg, 12, false, [1, 1], beardU);
+    }
+  }
+  if (C.acc === 'lutin') {
+    santaHat(cap(1.3), '#2f8a3a', '#c8102e', '#f2c14e', 0.8, true);
+  }
+  if (C.acc === 'bois') {
+    // Antlers: a beam on each side with two tines, and a glowing red nose
+    const wood = '#7a4a26';
+    for (const s of [-1, 1]) {
+      const beam = new THREE.Group(); beam.position.set(s * 0.2, -0.08, 0); beam.rotation.z = -s * 0.45; hat.add(beam);
+      const branch = (parent, len, r, y, rz) => {
+        const g = new THREE.CylinderGeometry(r * 0.6, r, len, 12); g.translate(0, len / 2, 0);
+        const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: wood, roughness: 0.7 }));
+        m.position.y = y; m.rotation.z = rz; parent.add(m); return m;
+      };
+      branch(beam, 0.55, 0.05, 0, 0);
+      branch(beam, 0.26, 0.035, 0.22, -s * 0.9);
+      branch(beam, 0.24, 0.032, 0.38, s * 0.7);
+    }
+    const nose = onFace(0, -0.12, 0.02);
+    nose.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 32, 16),
+      new THREE.MeshStandardMaterial({ color: '#e0141c', emissive: '#ff1a1a', emissiveIntensity: 0.7, roughness: 0.25 })));
+  }
+  if (C.acc === 'diademe') {
+    // A frost tiara: a thin silver band and ice spikes over the front of the head
+    const tiara = cap(1.2);
+    const ice = () => new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#7fd0ff', emissiveIntensity: 0.55, roughness: 0.2, metalness: 0.3 });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.022, 12, 48), ice());
+    band.rotation.x = Math.PI / 2; band.position.y = -0.04; tiara.add(band);
+    for (let i = -3; i <= 3; i++) {
+      const a = i * 0.27, h = 0.32 - Math.abs(i) * 0.06;
+      const g = new THREE.ConeGeometry(0.035, h, 8); g.translate(0, h / 2, 0);
+      const m = new THREE.Mesh(g, ice());
+      m.position.set(Math.sin(a) * 0.31, -0.04, Math.cos(a) * 0.31); m.rotation.z = -Math.sin(a) * 0.25;
+      tiara.add(m);
+    }
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), ice());
+    gem.position.set(0, 0.03, 0.33); tiara.add(gem);
+  }
+}
+// The white of Santa's beard, drawn by the fur shader like the ears
+const beardU = { uColor: { value: new THREE.Color('#efeae2') }, uTip: { value: new THREE.Color('#ffffff') } };
+// A holder on the front of the face (x, y on the unit sphere, pushed past the fur), scaled back
+// like every accessory so the body's width and height do not stretch it
+function onFace(x, y, out = 0) {
+  const g = new THREE.Group();
+  g.position.copy(deform(new THREE.Vector3(x, y, Math.sqrt(Math.max(0.05, 1 - x * x - y * y))))).multiplyScalar(1 + C.len * 0.45 + out);
+  accGroup.add(g);
+  return g;
+}
+// A soft pointed hat that bends to one side (bend < 0 to the right): Santa's and the elves'
+function santaHat(hat, cloth, brim, tip, bend, bell = false) {
+  const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.09, 20, 48), mat(brim, { roughness: 1 }));
+  rim.rotation.x = Math.PI / 2; rim.position.y = -0.03; hat.add(rim);
+  const low = new THREE.CylinderGeometry(0.19, 0.33, 0.42, 48); low.translate(0, 0.21, 0);
+  hat.add(new THREE.Mesh(low, mat(cloth)));
+  const fold = new THREE.Group(); fold.position.y = 0.4; fold.rotation.z = bend; hat.add(fold);
+  const up = new THREE.ConeGeometry(0.19, 0.46, 48); up.translate(0, 0.23, 0);
+  fold.add(new THREE.Mesh(up, mat(cloth)));
+  const end = new THREE.Mesh(new THREE.SphereGeometry(bell ? 0.07 : 0.11, 24, 16),
+    bell ? mat(tip, { roughness: 0.25, metalness: 0.8, emissive: '#6a4a00', emissiveIntensity: 0.4 }) : mat(tip, { roughness: 1 }));
+  end.position.y = 0.47; fold.add(end);
 }
 
 // ---------- costumes: a full-face mask drawn live on canvases (colour, glow, shape) ----------
