@@ -6,8 +6,8 @@
  */
 import { MASCOTS, defaultStyleForMascot } from '@mascot-engine';
 
-export type Family = 'chubi' | 'kawaii' | 'cli' | 'human';
-export const FAMILIES: readonly Family[] = ['chubi', 'kawaii', 'cli', 'human'];
+export type Family = 'chubi' | 'noel' | 'kawaii' | 'cli' | 'human';
+export const FAMILIES: readonly Family[] = ['chubi', 'noel', 'kawaii', 'cli', 'human'];
 
 export type LineCategory = 'hello' | 'react' | 'bye' | 'other';
 export const LINE_CATEGORIES: readonly LineCategory[] = ['hello', 'react', 'bye', 'other'];
@@ -58,6 +58,8 @@ export interface Character {
   thumb?: string;
   /** Shipped with the app: can be edited, not deleted. */
   builtin?: boolean;
+  /** A builtin's name in each language; shown in the person's language until they rename it. */
+  names?: Partial<Record<string, string>>;
   updatedAt: number;
 }
 
@@ -108,7 +110,9 @@ export const FUR_COLORS = ['#8a5a3c', '#c9a27a', '#e8e2d6', '#3a3644', '#d46a2a'
 export const FUR_EYES = ['realiste', 'lumineux', 'cartoon', 'visiere'] as const;
 export const FUR_MOUTHS = ['humaine', 'chat', 'croc', 'monstre', 'zip', 'led', 'aucune'] as const;
 export const FUR_EARS = ['aucune', 'rondes', 'pointues', 'lapin'] as const;
-export const FUR_ACCS = ['aucun', 'noeud', 'antenne', 'couronne', 'chapeau'] as const;
+export const FUR_ACCS = ['aucun', 'noeud', 'antenne', 'couronne', 'chapeau', 'pere-noel', 'lutin', 'bois', 'diademe'] as const;
+/** Christmas accessories: chosen on purpose, never drawn by a random look. */
+export const SEASONAL_ACCS: readonly string[] = ['pere-noel', 'lutin', 'bois'];
 export const FUR_COSTUMES = ['aucun', 'citrouille', 'crane', 'momie', 'luchador', 'fantome', 'diable'] as const;
 export const FUR_MOODS = ['neutre', 'joie', 'rire', 'surprise', 'amour', 'mefiance', 'colere', 'peur', 'tristesse', 'sommeil'] as const;
 export const FUR_SCENARIOS = ['brillant', 'cafe', 'hyperfocus', 'trampoline', 'zigzag', 'idee', 'gateau'] as const;
@@ -147,7 +151,7 @@ export function randomFur(rand: () => number = Math.random, keep: FurConfig = {}
     earY: between(0.6, 0.9),
     earTilt: between(-0.4, 0.4),
     earCol: rand() < 0.3 ? pick(FUR_COLORS) : '',
-    acc: rand() < 0.6 ? 'aucun' : pick(FUR_ACCS),
+    acc: rand() < 0.6 ? 'aucun' : pick(FUR_ACCS.filter((a) => !SEASONAL_ACCS.includes(a))),
     costume: 'aucun',
     render: keep.render ?? FUR_DEFAULTS.render!,
     night: keep.night ?? FUR_DEFAULTS.night!,
@@ -231,6 +235,88 @@ export function builtinChubis(): Character[] {
   ];
 }
 
+/** The Christmas pack: fur creatures in 3D like the chubis, with their seasonal accessories. */
+export function builtinNoel(): Character[] {
+  const base = { engine: 'fur' as const, family: 'noel' as const, builtin: true, traits: [], updatedAt: 0 };
+  return [
+    {
+      ...base,
+      id: 'noel-santa',
+      name: 'Père Noël',
+      names: { en: 'Santa', fr: 'Père Noël', es: 'Papá Noel' },
+      fur: { ...shapePatch('poire'), fur: '#c8102e', len: 0.3, shag: 0.5, eyeStyle: 'realiste', iris: '#4f7fb8', mouth: 'humaine', ears: 'aucune', acc: 'pere-noel', night: 1 },
+      favMoods: ['joie', 'rire', 'amour'],
+      favScenarios: ['gateau'],
+      lines: [
+        line('Ho ho ho ! Joyeux Noël !', 'fr', 'hello'),
+        line('Ho ho ho! Merry Christmas!', 'en', 'hello'),
+        line('¡Jo, jo, jo! ¡Feliz Navidad!', 'es', 'hello'),
+        line('Tu as été sage cette année ?', 'fr', 'react'),
+        line('À l’année prochaine !', 'fr', 'bye'),
+      ],
+      voice: { engine: 'qwen3', voice: 'fr', desc: 'voix grave, chaleureuse et joviale' },
+    },
+    {
+      ...base,
+      id: 'noel-renne',
+      name: 'Comète',
+      names: { en: 'Comet', fr: 'Comète', es: 'Cometa' },
+      fur: { ...shapePatch('oeuf'), fur: '#8a5a3c', len: 0.32, shag: 0.6, eyeStyle: 'cartoon', iris: '#2c2c2c', mask: '#f1e3c8', maskAmt: 0.5, mouth: 'humaine', ears: 'pointues', acc: 'bois', night: 1 },
+      favMoods: ['joie', 'surprise'],
+      favScenarios: ['trampoline', 'zigzag'],
+      lines: [line('Prêts pour la tournée ?', 'fr', 'hello'), line('Ready for the big night?', 'en', 'hello'), line('¿Listos para el gran viaje?', 'es', 'hello')],
+      voice: { engine: 'qwen3', voice: 'fr', desc: 'voix jeune et pleine d’énergie' },
+    },
+    {
+      ...base,
+      id: 'noel-pimpin',
+      name: 'Pimpin',
+      fur: { ...shapePatch('goutte'), fur: '#7fae4a', len: 0.22, shag: 0.4, eyeStyle: 'lumineux', iris: '#6b8f3a', mouth: 'chat', ears: 'pointues', earTilt: -0.2, acc: 'lutin', night: 1 },
+      favMoods: ['joie', 'rire'],
+      favScenarios: ['idee', 'hyperfocus'],
+      lines: [line('Les cadeaux sont presque prêts !', 'fr', 'hello'), line('The presents are almost ready!', 'en', 'hello'), line('¡Los regalos ya casi están!', 'es', 'hello')],
+      voice: { engine: 'qwen3', voice: 'fr', desc: 'petite voix rapide et malicieuse' },
+    },
+    {
+      ...base,
+      id: 'noel-praline',
+      name: 'Praline',
+      fur: { ...shapePatch('mochi'), fur: '#3fb8a8', len: 0.28, shag: 0.5, eyeStyle: 'cartoon', iris: '#8a5a2b', mouth: 'humaine', ears: 'pointues', earCol: '#e58fb0', acc: 'lutin', night: 1 },
+      favMoods: ['joie', 'amour'],
+      favScenarios: ['gateau', 'brillant'],
+      lines: [line('Un paquet de plus, et on a fini !', 'fr', 'hello'), line('One more parcel and we’re done!', 'en', 'hello'), line('¡Un paquete más y terminamos!', 'es', 'hello')],
+      voice: { engine: 'qwen3', voice: 'fr', desc: 'voix douce et enjouée' },
+    },
+    {
+      ...base,
+      id: 'noel-reine',
+      name: 'Reine Flocon',
+      names: { en: 'Queen Snowflake', fr: 'Reine Flocon', es: 'Reina Copo' },
+      fur: { ...shapePatch('oeuf'), fur: '#bfe0f7', len: 0.4, shag: 0.7, eyeStyle: 'lumineux', iris: '#4f7fb8', mouth: 'humaine', ears: 'aucune', acc: 'diademe', night: 1 },
+      favMoods: ['amour', 'mefiance'],
+      favScenarios: ['brillant'],
+      lines: [line('Que la neige tombe !', 'fr', 'hello'), line('Let it snow!', 'en', 'hello'), line('¡Que caiga la nieve!', 'es', 'hello')],
+      voice: { engine: 'qwen3', voice: 'fr', desc: 'voix claire, posée et royale' },
+    },
+  ];
+}
+
+/**
+ * Builtins shown in the person's language: a builtin whose name is still one of its shipped names
+ * takes the one of this language. A name the person wrote stays as written.
+ */
+export function localizeNames(cast: Character[], lang: string): Character[] {
+  let changed = false;
+  const out = cast.map((c) => {
+    if (!c.builtin || !c.names) return c;
+    const wanted = c.names[lang] ?? c.names.en;
+    if (!wanted || c.name === wanted || !Object.values(c.names).includes(c.name)) return c;
+    changed = true;
+    return { ...c, name: wanted };
+  });
+  return changed ? out : cast;
+}
+
 /** The vector mascots of mascot-lib, one character each. */
 export function builtinVectors(): Character[] {
   return MASCOTS.map((m) => ({
@@ -273,10 +359,11 @@ export function createFurCharacter(name: string, render: string, shape: string, 
  */
 export function mergeCast(saved: Character[] | null | undefined): Character[] {
   const byId = new Map((saved ?? []).filter(isCharacter).map((c) => [c.id, c]));
-  const builtins = [...builtinChubis(), ...builtinVectors()].map((b) => {
+  const builtins = [...builtinChubis(), ...builtinNoel(), ...builtinVectors()].map((b) => {
     const s = byId.get(b.id);
     byId.delete(b.id);
-    return s ? { ...b, ...s, builtin: true } : b;
+    // The shipped names follow the app, even for a copy saved before they existed
+    return s ? { ...b, ...s, names: b.names, builtin: true } : b;
   });
   const own = [...byId.values()];
   const chubis = [...builtins.filter((c) => c.family === 'chubi'), ...own.filter((c) => c.family === 'chubi')];

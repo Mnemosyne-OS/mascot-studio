@@ -16,11 +16,14 @@ import {
   FUR_RENDERS,
   FUR_SCENARIOS,
   FUR_SHAPES,
+  localizeNames,
   mergeCast,
   randomFur,
+  SEASONAL_ACCS,
   styleOf,
   toggleIn,
   updateCharacter,
+  type Character,
 } from './characters';
 
 describe('the deck', () => {
@@ -125,5 +128,40 @@ describe('randomFur', () => {
     const look = randomFur(() => 0.9999999);
     expect(FUR_SHAPES).toContain(look.shape);
     expect(look.render).toBe('fourrure');
+  });
+});
+
+describe('the Christmas pack', () => {
+  it('ships five fur creatures in their own family, after the chubis and before the vectors', () => {
+    const cast = mergeCast(null);
+    const noel = cast.filter((c) => c.family === 'noel');
+    expect(noel.map((c) => c.id)).toEqual(['noel-santa', 'noel-renne', 'noel-pimpin', 'noel-praline', 'noel-reine']);
+    expect(noel.every((c) => c.engine === 'fur' && c.builtin && FUR_ACCS.includes(String(c.fur?.acc) as never))).toBe(true);
+    const at = (id: string) => cast.findIndex((c) => c.id === id);
+    expect(at('noel-santa')).toBeGreaterThan(at('chubi'));
+    expect(at('noel-reine')).toBeLessThan(cast.findIndex((c) => c.engine === 'vector'));
+  });
+
+  it('never puts a Christmas hat on a random look', () => {
+    for (let i = 0; i < 400; i++) expect(SEASONAL_ACCS).not.toContain(randomFur().acc);
+  });
+
+  it('names the builtins in the interface language, and keeps a name the person wrote', () => {
+    const cast = mergeCast(null);
+    const en = localizeNames(cast, 'en');
+    expect(en.find((c) => c.id === 'noel-santa')?.name).toBe('Santa');
+    expect(localizeNames(en, 'es').find((c) => c.id === 'noel-reine')?.name).toBe('Reina Copo');
+    // A language without its own name takes the English one
+    expect(localizeNames(cast, 'de').find((c) => c.id === 'noel-santa')?.name).toBe('Santa');
+    const renamed = cast.map((c) => (c.id === 'noel-santa' ? { ...c, name: 'Papy' } : c));
+    expect(localizeNames(renamed, 'en').find((c) => c.id === 'noel-santa')?.name).toBe('Papy');
+    // Nothing to change: the same array, so the app does not save again
+    expect(localizeNames(en, 'en')).toBe(en);
+  });
+
+  it('keeps the shipped names on a copy saved before they existed', () => {
+    const saved = mergeCast(null).map(({ names: _n, ...c }) => c as Character);
+    const santa = mergeCast(saved).find((c) => c.id === 'noel-santa');
+    expect(santa?.names?.en).toBe('Santa');
   });
 });

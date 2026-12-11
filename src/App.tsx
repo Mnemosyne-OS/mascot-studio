@@ -14,7 +14,7 @@ import { useI18n } from './i18n/useI18n';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { IconFilm, IconGrid, IconStudio, KraboLogo } from './Icons';
 import { allowHostWrites, defaultCast, hasLocalCopy, hostWritesAllowed, localCastUnconfirmed, readHostCopy, readLocalCast, saveCast, watchHostSaves } from './model/castStore';
-import { createFurCharacter, duplicateCharacter, newId, shapePatch, updateCharacter, type Character, type FurConfig } from './model/characters';
+import { createFurCharacter, duplicateCharacter, localizeNames, newId, shapePatch, updateCharacter, type Character, type FurConfig } from './model/characters';
 import type { CharacterVoiceProfile } from './voiceProfiles';
 import { MontageDashboard } from './montage/MontageDashboard';
 import { studioSpecOf, useLegacyTimeline } from './montage/useLegacyTimeline';
@@ -118,6 +118,11 @@ export default function App(): JSX.Element {
   const timeline = useLegacyTimeline(t('tl.newMontage'), lang);
 
   const selected = cast.find((c) => c.id === selectedId) ?? cast[0];
+
+  // Builtins with a name per language (the Christmas pack) follow the interface language
+  useEffect(() => {
+    setCast((c) => localizeNames(c, lang));
+  }, [lang, cast]);
 
   // localStorage came back empty (new origin, wiped profile): bring back the host copy first.
   // A failed read is tried again; until one succeeds the cast is saved in this window only.
