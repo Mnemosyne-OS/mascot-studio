@@ -11,7 +11,7 @@ const WISP = 'critters-wisp_128x104_96f_9x11_30fps_danger.png';
 function listing(): SheetListing {
   const meta = parseSheetName(WISP)!;
   return {
-    root: '/home/alex/Mnemosyne Apps',
+    root: '/home/tony/Mnemosyne Apps',
     sources: [
       { name: 'Pixel FX', sheets: [{ ...meta, id: sheetPropId('Pixel FX', WISP), source: 'Pixel FX', path: `/x/${WISP}`, mtime: 1 }] },
       { name: 'Spark FX', sheets: [] },

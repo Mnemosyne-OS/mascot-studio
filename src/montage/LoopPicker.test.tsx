@@ -4,8 +4,8 @@ import { LoopPicker } from './LoopPicker';
 import { translate, type Key } from '../i18n/strings';
 import type { Invoke } from './loopLibrary';
 
-const APP = '/home/alex/Mnemosyne Apps/MascotStudio';
-const LOOPS = '/home/alex/Mnemosyne Apps/MusicLoop';
+const APP = '/home/tony/Mnemosyne Apps/MascotStudio';
+const LOOPS = '/home/tony/Mnemosyne Apps/MusicLoop';
 const t = (key: Key, vars?: Record<string, string | number>) => translate('en', key, vars);
 
 function host(files: unknown[] | null): Invoke {

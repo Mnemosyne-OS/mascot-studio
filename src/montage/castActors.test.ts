@@ -130,8 +130,8 @@ describe('cast characters in the montage', () => {
 
   it("speaks with the character's own voice", () => {
     const c = createFurCharacter('Nougat', 'fourrure', 'boule', '#a07050');
-    c.voice = { engine: 'qwen3', voice: 'fr', clone: 'Alex' };
-    expect(castVoiceProfile(c)).toMatchObject({ mascotId: castActorId(c), engine: 'qwen3', voice: 'fr', clone: 'Alex' });
+    c.voice = { engine: 'qwen3', voice: 'fr', clone: 'Tony' };
+    expect(castVoiceProfile(c)).toMatchObject({ mascotId: castActorId(c), engine: 'qwen3', voice: 'fr', clone: 'Tony' });
   });
 
   it('steps the stage by timeline time, never once per redraw; a jump back restarts it', () => {

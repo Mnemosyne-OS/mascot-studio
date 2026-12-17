@@ -16,9 +16,9 @@ import {
   type Invoke,
 } from './sheetLibrary';
 
-const ROOT = 'C:/Users/alex/Documents/Mnemosyne Apps';
-const APP = 'C:\\Users\\alex\\Documents\\Mnemosyne Apps\\MascotStudio';
-/** The sheet Pixel FX really wrote on a real machine on 2026-12-08. */
+const ROOT = 'C:/Users/tony/Documents/Mnemosyne Apps';
+const APP = 'C:\\Users\\tony\\Documents\\Mnemosyne Apps\\MascotStudio';
+/** The sheet Pixel FX really wrote on Tony's machine on 2026-12-08. */
 const WISP = 'critters-wisp_128x104_96f_9x11_30fps_danger.png';
 
 function fakeHost(dirs: Record<string, unknown[]>): Invoke {
@@ -66,7 +66,7 @@ describe('sheetLibrary', () => {
     expect(sheetPropParts(`sheet:Pixel FX/other/${WISP}`)).toBeNull();
     expect(sheetPropParts(`sheet:C:\\x/sheets/${WISP}`)).toBeNull();
     expect(sheetPropParts('coffee')).toBeNull();
-    expect(appsRootOf(APP)).toEqual({ root: 'C:\\Users\\alex\\Documents\\Mnemosyne Apps', own: 'MascotStudio' });
+    expect(appsRootOf(APP)).toEqual({ root: 'C:\\Users\\tony\\Documents\\Mnemosyne Apps', own: 'MascotStudio' });
   });
 
   it('survives a save and a reload of the montage', () => {
@@ -92,7 +92,7 @@ describe('sheetLibrary', () => {
 
   it('lists every sibling app folder that has a sheets folder, newest sheet first, never its own', async () => {
     const host = fakeHost({
-      [`C:\\Users\\alex\\Documents\\Mnemosyne Apps`]: [dir('Pixel FX'), dir('MusicLoop'), dir('MascotStudio'), dir('Spark FX'), file('', 'stray.png')],
+      [`C:\\Users\\tony\\Documents\\Mnemosyne Apps`]: [dir('Pixel FX'), dir('MusicLoop'), dir('MascotStudio'), dir('Spark FX'), file('', 'stray.png')],
       [`${ROOT}/Pixel FX/sheets`]: [
         file('Pixel FX', WISP, 1),
         file('Pixel FX', 'fire-torch_48x64_24f_6x4_12fps_accent.png', 5),
@@ -110,7 +110,7 @@ describe('sheetLibrary', () => {
   });
 
   it('has no source when no app saved a sheets folder', async () => {
-    const res = await listSheetSources(fakeHost({ [`C:\\Users\\alex\\Documents\\Mnemosyne Apps`]: [dir('MusicLoop')] }));
+    const res = await listSheetSources(fakeHost({ [`C:\\Users\\tony\\Documents\\Mnemosyne Apps`]: [dir('MusicLoop')] }));
     expect(res.sources).toEqual([]);
   });
 });

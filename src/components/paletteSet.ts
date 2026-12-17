@@ -32,21 +32,23 @@ function writeOpen(list: string[]): void {
 
 export interface PaletteSet {
   isOpen: (id: string) => boolean;
+  open: (id: string) => void;
   toggle: (id: string) => void;
   close: (id: string) => void;
 }
 
 export function usePaletteSet(wideDefaults: string[]): PaletteSet {
-  const [open, setOpen] = useState<string[]>(() => readOpen() ?? (window.innerWidth >= NARROW_PX ? wideDefaults : []));
+  const [openIds, setOpenIds] = useState<string[]>(() => readOpen() ?? (window.innerWidth >= NARROW_PX ? wideDefaults : []));
   const update = useCallback((next: (prev: string[]) => string[]) => {
-    setOpen((prev) => {
+    setOpenIds((prev) => {
       const list = next(prev);
       writeOpen(list);
       return list;
     });
   }, []);
-  const isOpen = useCallback((id: string) => open.includes(id), [open]);
+  const isOpen = useCallback((id: string) => openIds.includes(id), [openIds]);
+  const open = useCallback((id: string) => update((prev) => (prev.includes(id) ? prev : [...prev, id])), [update]);
   const toggle = useCallback((id: string) => update((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])), [update]);
   const close = useCallback((id: string) => update((prev) => prev.filter((x) => x !== id)), [update]);
-  return { isOpen, toggle, close };
+  return { isOpen, open, toggle, close };
 }

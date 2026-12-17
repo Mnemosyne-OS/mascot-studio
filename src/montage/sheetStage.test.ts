@@ -3,7 +3,7 @@ import { drawScenarioFrame, normalizeStageClip, stagePropPose } from '@mascot-en
 import { sheetPropId, type Invoke } from './sheetLibrary';
 import { SHEET_UNITS, SheetStore, drawSheetStageProp, type DecodeImage } from './sheetStage';
 
-const APP = 'C:/Users/alex/Documents/Mnemosyne Apps/MascotStudio';
+const APP = 'C:/Users/tony/Documents/Mnemosyne Apps/MascotStudio';
 const WISP = 'critters-wisp_128x104_96f_9x11_30fps_danger.png';
 const PROP = sheetPropId('Pixel FX', WISP);
 const PNG = 'data:image/png;base64,AAAA';
@@ -49,7 +49,7 @@ describe('SheetStore', () => {
     expect(store.image(PROP)).toBeNull();
     expect(await store.load(PROP)).toBe(true);
     expect(store.image(PROP)).not.toBeNull();
-    expect(h.calls).toEqual([`C:/Users/alex/Documents/Mnemosyne Apps/Pixel FX/sheets/${WISP}`]);
+    expect(h.calls).toEqual([`C:/Users/tony/Documents/Mnemosyne Apps/Pixel FX/sheets/${WISP}`]);
     expect(onLoaded).toHaveBeenCalledTimes(1);
   });
 

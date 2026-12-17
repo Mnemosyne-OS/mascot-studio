@@ -358,6 +358,16 @@ export function IconFullscreenExit() {
   );
 }
 
+/** Picture-in-Picture: detach stage preview into a floating window. */
+export function IconPip() {
+  return (
+    <svg {...baseProps}>
+      <rect x="2.2" y="3" width="11.6" height="9.2" rx="1.3" />
+      <rect x="7.8" y="6.8" width="4.6" height="3.6" rx="0.7" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 /** A beat: one clip on the track. */
 export function IconBeatAdd() {
   return (

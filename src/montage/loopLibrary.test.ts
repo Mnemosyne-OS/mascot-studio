@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchLoopBytes, isLoopFile, listMusicLoopLoops, loopLabel, musicLoopFolderOf, type Invoke } from './loopLibrary';
 
-const APP = 'C:\\Users\\alex\\Documents\\Mnemosyne Apps\\MascotStudio';
-const LOOPS = 'C:\\Users\\alex\\Documents\\Mnemosyne Apps\\MusicLoop';
+const APP = 'C:\\Users\\tony\\Documents\\Mnemosyne Apps\\MascotStudio';
+const LOOPS = 'C:\\Users\\tony\\Documents\\Mnemosyne Apps\\MusicLoop';
 
 function fakeHost(dirs: Record<string, unknown[] | 'fail'>): Invoke {
   return (async (action: string, payload?: unknown) => {
@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('loopLibrary', () => {
   it('finds MusicLoop next to this app’s folder, on Windows and POSIX paths', () => {
     expect(musicLoopFolderOf(APP)).toBe(LOOPS);
-    expect(musicLoopFolderOf('/home/alex/Mnemosyne Apps/MascotStudio/')).toBe('/home/alex/Mnemosyne Apps/MusicLoop');
+    expect(musicLoopFolderOf('/home/tony/Mnemosyne Apps/MascotStudio/')).toBe('/home/tony/Mnemosyne Apps/MusicLoop');
     expect(musicLoopFolderOf('MascotStudio')).toBeNull();
   });
 

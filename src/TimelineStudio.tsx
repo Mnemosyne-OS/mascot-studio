@@ -104,6 +104,7 @@ import {
   IconFolder,
   IconFullscreen,
   IconFullscreenExit,
+  IconPip,
   IconLeaf,
   IconHand,
   IconImage,
@@ -724,6 +725,9 @@ export default function TimelineStudio({
   const workRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const [fullView, setFullView] = useState(false);
+  const [pipActive, setPipActive] = useState(false);
+  const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pipStreamRef = useRef<MediaStream | null>(null);
   const [dockH, setDockH] = useState(readDockHeight);
   // The height the person chose: a smaller window lowers the timeline, a taller one gives it back
   const dockWanted = useRef(dockH);
@@ -3229,14 +3233,20 @@ export default function TimelineStudio({
     0
   );
   const dialogueLaneClips = useMemo(() => {
-    const spoken: Array<{ ti: number; ci: number; clip: ScenarioBeat }> = [];
+    const items: Array<{ ti: number; ci: number; clip: ScenarioBeat }> = [];
+    const seenIds = new Set<string>();
     norm.tracks.forEach((tr, ti) => {
       tr.clips.forEach((c, ci) => {
-        if (c.caption.trim()) spoken.push({ ti, ci, clip: c });
+        if (c.caption.trim()) {
+          items.push({ ti, ci, clip: c });
+          seenIds.add(c.id);
+        }
       });
     });
-    if (spoken.length > 0) return spoken.sort((a, b) => (a.clip.start ?? 0) - (b.clip.start ?? 0));
-    return activeTrack.clips.map((c, ci) => ({ ti: safeTrackIdx, ci, clip: c }));
+    activeTrack.clips.forEach((c, ci) => {
+      if (!seenIds.has(c.id)) items.push({ ti: safeTrackIdx, ci, clip: c });
+    });
+    return items.sort((a, b) => (a.clip.start ?? 0) - (b.clip.start ?? 0));
   }, [activeTrack.clips, norm.tracks, safeTrackIdx]);
 
   const voiceLaneClips = useMemo(() => {
@@ -3395,6 +3405,71 @@ export default function TimelineStudio({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [fullView]);
+
+  const stopPipStream = useCallback(() => {
+    if (pipStreamRef.current) {
+      for (const track of pipStreamRef.current.getTracks()) track.stop();
+      pipStreamRef.current = null;
+    }
+    const vid = pipVideoRef.current;
+    if (vid) {
+      vid.srcObject = null;
+      vid.remove();
+      pipVideoRef.current = null;
+    }
+    setPipActive(false);
+  }, []);
+
+  const togglePip = useCallback(async () => {
+    if (document.pictureInPictureElement) {
+      try {
+        await document.exitPictureInPicture();
+      } catch (err) {
+        console.warn('[mascot-studio] PiP exit failed:', err);
+      }
+      stopPipStream();
+      return;
+    }
+    const canvas = canvasRef.current as (HTMLCanvasElement & { captureStream?: (fps?: number) => MediaStream }) | null;
+    if (!canvas || !document.pictureInPictureEnabled || typeof canvas.captureStream !== 'function') {
+      setStatus({ kind: 'err', text: t('tl.pipUnsupported') });
+      return;
+    }
+    stopPipStream();
+    try {
+      const stream = canvas.captureStream(30);
+      pipStreamRef.current = stream;
+      const vid = document.createElement('video');
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.autoplay = true;
+      vid.style.position = 'fixed';
+      vid.style.width = '1px';
+      vid.style.height = '1px';
+      vid.style.opacity = '0';
+      vid.style.pointerEvents = 'none';
+      vid.srcObject = stream;
+      vid.addEventListener('leavepictureinpicture', stopPipStream, { once: true });
+      document.body.appendChild(vid);
+      pipVideoRef.current = vid;
+      await vid.play();
+      await vid.requestPictureInPicture();
+      setPipActive(true);
+    } catch (err) {
+      console.warn('[mascot-studio] PiP open failed:', err);
+      stopPipStream();
+      setStatus({ kind: 'err', text: t('tl.pipFailed') });
+    }
+  }, [stopPipStream, t]);
+
+  useEffect(() => {
+    return () => {
+      if (document.pictureInPictureElement && document.pictureInPictureElement === pipVideoRef.current) {
+        document.exitPictureInPicture().catch((err: unknown) => console.warn('[mascot-studio] PiP exit on unmount failed:', err));
+      }
+      stopPipStream();
+    };
+  }, [stopPipStream]);
 
   /**
    * The highest the timeline goes: the stage keeps WORK_MIN above it. Read from the shell, which
@@ -3796,6 +3871,16 @@ export default function TimelineStudio({
               onClick={toggleFullView}
             >
               {fullView ? <IconFullscreenExit /> : <IconFullscreen />}
+            </button>
+            <button
+              type="button"
+              className={`icon-btn${pipActive ? ' chosen' : ''}`}
+              title={pipActive ? t('tl.pipExit') : t('tl.pip')}
+              aria-label={pipActive ? t('tl.pipExit') : t('tl.pip')}
+              aria-pressed={pipActive}
+              onClick={() => void togglePip()}
+            >
+              <IconPip />
             </button>
             <button
               type="button"
@@ -4351,6 +4436,29 @@ export default function TimelineStudio({
                 ))}
               {panel.id === 'voice' && (
                 <section>
+                <label className="ms-tl-field">
+                  {t('tl.voiceText', { name: selectedCharName })}
+                  <div className="ms-tl-voice-row">
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={selectedBeat.caption}
+                      placeholder={t('tl.captionPlaceholder')}
+                      onChange={(e) => patchBeat({ caption: e.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      disabled={synthBusy}
+                      title={synthBusy ? t('tl.generatingVoice') : t('tl.genVoice')}
+                      aria-label={t('tl.genVoice')}
+                      onClick={() => void speakSelectedClip()}
+                    >
+                      <IconMic />
+                    </button>
+                  </div>
+                </label>
+
                 <div className="ms-tl-voice-actions">
                   <button type="button" disabled={synthBusy} onClick={() => void speakAllClips()}>
                     <IconMic />
@@ -5322,7 +5430,11 @@ export default function TimelineStudio({
                     onClick={() => {
                       setPlaying(false);
                       seekBeat(ti, ci, true);
-                      captionInputRef.current?.focus();
+                      palettes.open('clip');
+                      requestAnimationFrame(() => {
+                        captionInputRef.current?.focus();
+                        captionInputRef.current?.select();
+                      });
                     }}
                   >
                     {b.caption || t('tl.addBubble')}

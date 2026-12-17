@@ -8,7 +8,7 @@ describe('MascotStudio host file saving', () => {
 
   it('saves SVG via dialog.appFolder({ create: true }) + dialog.readDir + dialog.writeFile without overwriting', async () => {
     const spy = vi.spyOn(sdk, 'invoke').mockImplementation(async (action) => {
-      if (action === 'dialog.appFolder') return { folder: 'C:\\Users\\alex\\Documents\\Mnemosyne Apps\\MascotStudio' };
+      if (action === 'dialog.appFolder') return { folder: 'C:\\Users\\tony\\Documents\\Mnemosyne Apps\\MascotStudio' };
       if (action === 'dialog.readDir') return { success: true, files: [{ name: 'KRAB-happy.svg' }] };
       if (action === 'dialog.writeFile') return { success: true };
       throw new Error(`Unexpected action ${action}`);
@@ -17,7 +17,7 @@ describe('MascotStudio host file saving', () => {
     const out = await saveSvgInAppFolder('<svg></svg>', (c) => (c === 1 ? 'krab-happy.svg' : `krab-happy-${c}.svg`));
     expect(out).toEqual({
       kind: 'saved',
-      path: 'C:\\Users\\alex\\Documents\\Mnemosyne Apps\\MascotStudio\\krab-happy-2.svg',
+      path: 'C:\\Users\\tony\\Documents\\Mnemosyne Apps\\MascotStudio\\krab-happy-2.svg',
       bytes: 11,
     });
     expect(spy).toHaveBeenNthCalledWith(1, 'dialog.appFolder', { create: true }, 0);
@@ -25,7 +25,7 @@ describe('MascotStudio host file saving', () => {
       3,
       'dialog.writeFile',
       {
-        filePath: 'C:\\Users\\alex\\Documents\\Mnemosyne Apps\\MascotStudio\\krab-happy-2.svg',
+        filePath: 'C:\\Users\\tony\\Documents\\Mnemosyne Apps\\MascotStudio\\krab-happy-2.svg',
         content: '<svg></svg>',
       },
       30_000
@@ -35,7 +35,7 @@ describe('MascotStudio host file saving', () => {
 
   it('surfaces refused code when readDir or writeFile fails on SVG export', async () => {
     vi.spyOn(sdk, 'invoke').mockImplementation(async (action) => {
-      if (action === 'dialog.appFolder') return { folder: '/home/alex/Mnemosyne Apps/MascotStudio' };
+      if (action === 'dialog.appFolder') return { folder: '/home/tony/Mnemosyne Apps/MascotStudio' };
       if (action === 'dialog.readDir') return { success: false, error: 'PERMISSION_DENIED' };
       throw new Error(`Unexpected ${action}`);
     });
@@ -49,7 +49,7 @@ describe('MascotStudio host file saving', () => {
       name: i === 0 ? 'bip.svg' : `bip-${i + 1}.svg`,
     }));
     vi.spyOn(sdk, 'invoke').mockImplementation(async (action) => {
-      if (action === 'dialog.appFolder') return { folder: '/home/alex/Mnemosyne Apps/MascotStudio' };
+      if (action === 'dialog.appFolder') return { folder: '/home/tony/Mnemosyne Apps/MascotStudio' };
       if (action === 'dialog.readDir') return { success: true, files: occupied };
       throw new Error(`Unexpected ${action}`);
     });
@@ -61,7 +61,7 @@ describe('MascotStudio host file saving', () => {
   it('saves PNG via dialog.writeAppBytes and retries on EXISTS', async () => {
     let tries = 0;
     const spy = vi.spyOn(sdk, 'invoke').mockImplementation(async (action) => {
-      if (action === 'dialog.appFolder') return { folder: 'C:\\Users\\alex\\Mnemosyne Apps\\MascotStudio' };
+      if (action === 'dialog.appFolder') return { folder: 'C:\\Users\\tony\\Mnemosyne Apps\\MascotStudio' };
       if (action === 'dialog.writeAppBytes') {
         tries++;
         if (tries === 1) throw new Error('EXISTS');
