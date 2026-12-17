@@ -1,7 +1,7 @@
 {
   "name": "@mnemosyne-plugins/mascot-studio",
   "displayName": "MascotStudio",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "category": "Creative",
   "icon": "icon.svg",
   "vendor": "Mnemosyne Labs",
@@ -285,7 +285,7 @@
   "repository": "https://github.com/Mnemosyne-OS/mascot-studio",
   "updateStrategy": "git",
   "entrypoints": {
-    "renderer": "index.html"
+    "renderer": "http://localhost:5260/index.html"
   },
   "widgets": [
     {

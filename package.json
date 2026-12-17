@@ -1,6 +1,6 @@
 {
   "name": "@mnemosyne-plugins/mascot-studio",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "MascotStudio: an animation studio for your characters (chubi fur creatures, kawaii and terminal mascots). Give them looks, voices and lines, then cut short videos for social networks and export them as MP4 or WebM videos.",
@@ -30,9 +30,5 @@
     "typescript": "^5.5.3",
     "vite": "^5.4.1",
     "vitest": "^3.2.7"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/Mnemosyne-OS/mascot-studio"
   }
 }
